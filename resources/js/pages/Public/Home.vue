@@ -205,18 +205,9 @@ const jsonLd = [
     <section v-if="props.externalCars.length || externalSearch.enabled.value"
         class="border-y border-border bg-muted/30 px-4 py-12 sm:px-6">
         <div class="mx-auto max-w-7xl">
-            <div class="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                    <p class="text-xs font-bold uppercase tracking-wider text-primary">Búsqueda inteligente</p>
-                    <h2 class="section-title mt-2 text-secondary">También encontramos autos en otras plataformas</h2>
-                </div>
-            </div>
+            <p class="text-xs font-bold uppercase tracking-wider text-primary">Búsqueda inteligente</p>
 
-            <p class="mt-8 max-w-2xl text-sm text-muted-foreground">
-                Escribe <strong>marca, modelo y año</strong> en el buscador; si no hay resultados en WeCar, te mostraremos los anuncios guardados de Mercado Libre, Kavak, Seminuevos y más.
-            </p>
-
-            <div class="mt-8">
+            <div class="mt-4">
                 <SearchTokensCard :status="externalSearch.status.value" :on-search="searchExternal" />
             </div>
         </div>
