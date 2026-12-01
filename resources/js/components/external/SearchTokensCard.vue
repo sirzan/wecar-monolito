@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ArrowRight, CheckCircle2, Globe, Link2, Sparkles } from '@lucide/vue';
+import { computed, ref } from 'vue';
+import { ArrowRight, CheckCircle2, Globe, Link2, Sparkles, Zap } from '@lucide/vue';
 import { Link } from '@inertiajs/vue3';
 import Button from '@/components/ui/Button.vue';
-import { formatMxn } from '@/lib/currency';
 import type { ExternalPlatform, ExternalSearchStatus } from '@/types/external';
 
 const props = defineProps<{
@@ -17,49 +16,25 @@ const isAdmin = computed(() => props.status?.is_admin ?? false);
 const balance = computed(() => props.status?.token_balance ?? 0);
 const hasCoupon = computed(() => props.status?.has_coupon ?? false);
 const hasFullAccess = computed(() => subscribed.value || unlimited.value);
-const platforms = computed<ExternalPlatform[]>(() => props.status?.platforms ?? []);
-const activeIndex = ref(0);
-const direction = ref(1);
+const isPaused = ref(false);
 const failedLogos = ref<Record<string, boolean>>({});
-let timer: ReturnType<typeof setInterval> | null = null;
 
-const activePlatform = computed(() => platforms.value[activeIndex.value] ?? null);
-const ballPosition = computed(() => {
-    if (platforms.value.length <= 1) return 50;
-
-    return (activeIndex.value / (platforms.value.length - 1)) * 100;
-});
-
-const startAnimation = () => {
-    stopAnimation();
-
-    if (hasFullAccess.value || platforms.value.length < 2) return;
-
-    timer = setInterval(() => {
-        if (activeIndex.value >= platforms.value.length - 1) direction.value = -1;
-        if (activeIndex.value <= 0) direction.value = 1;
-        activeIndex.value += direction.value;
-    }, 2000);
+const sourceIcons: Record<string, string> = {
+    autocosmos: '/images/platforms/autocosmos-icon.png',
+    facebook: '/images/platforms/facebook-icon.png',
+    google: '/images/platforms/google-icon.png',
+    kavak: '/images/platforms/kavak-icon.png',
+    mercadolibre: '/images/platforms/mercadolibre-icon.svg',
+    seminuevos: '/images/platforms/seminuevos-icon.png',
 };
 
-const stopAnimation = () => {
-    if (timer) {
-        clearInterval(timer);
-        timer = null;
-    }
-};
-
-watch(
-    () => [hasFullAccess.value, platforms.value.length],
-    () => {
-        activeIndex.value = 0;
-        direction.value = 1;
-        startAnimation();
-    },
+const platforms = computed<ExternalPlatform[]>(() => props.status?.platforms ?? []);
+const marqueePlatforms = computed(() =>
+    platforms.value.map((platform) => ({
+        ...platform,
+        icon: sourceIcons[platform.id] ?? `/images/platforms/${platform.id}.svg`,
+    })),
 );
-
-onMounted(startAnimation);
-onBeforeUnmount(stopAnimation);
 </script>
 
 <template>
@@ -88,56 +63,77 @@ onBeforeUnmount(stopAnimation);
         </div>
 
         <div v-else class="grid gap-0 lg:grid-cols-[1.1fr_1px_1fr]">
-            <div class="flex flex-col justify-center border-b border-border px-4 py-4 sm:px-6 lg:border-b-0">
-                <div v-if="platforms.length" class="relative px-2">
-                    <div class="flex items-center justify-between gap-1">
+            <div class="flex min-w-0 flex-col justify-center border-b border-border px-4 py-1 sm:px-6 lg:border-b-0 lg:py-1.5">
+                <div
+                    v-if="marqueePlatforms.length"
+                    class="platforms-viewport relative -mx-2 min-w-0 overflow-hidden"
+                    aria-label="Plataformas de búsqueda externas"
+                    @mouseenter="isPaused = true"
+                    @mouseleave="isPaused = false"
+                >
+                    <div class="platforms-track" :style="{ animationPlayState: isPaused ? 'paused' : 'running' }">
                         <div
-                            v-for="(platform, index) in platforms"
-                            :key="platform.id"
-                            class="flex min-w-0 flex-1 flex-col items-center gap-1 transition-all duration-300"
-                            :class="index === activeIndex ? 'scale-105 opacity-100' : 'opacity-45 grayscale'"
+                            v-for="groupIndex in 4"
+                            :key="groupIndex"
+                            class="platforms-group"
+                            :aria-hidden="groupIndex > 1 ? 'true' : undefined"
                         >
-                            <span class="grid h-12 w-12 place-items-center rounded-full border border-border bg-white p-2 shadow-soft sm:h-14 sm:w-14">
-                                <img
-                                    v-if="!failedLogos[platform.id]"
-                                    :src="`/images/platforms/${platform.id}.svg`"
-                                    :alt="platform.name"
-                                    class="h-full w-full object-contain"
-                                    loading="lazy"
-                                    @error="failedLogos[platform.id] = true"
-                                />
-                                <span v-else class="text-[10px] font-black leading-none text-secondary">{{ platform.initials }}</span>
-                            </span>
-                            <span class="hidden max-w-full truncate text-[10px] font-bold text-secondary sm:block">{{ platform.name }}</span>
+                            <div
+                                v-for="platform in marqueePlatforms"
+                                :key="`${groupIndex}-${platform.id}`"
+                                class="platform-slot"
+                            >
+                                <span class="grid h-12 w-12 place-items-center rounded-full border border-border bg-white shadow-soft sm:h-14 sm:w-14">
+                                    <img
+                                        v-if="!failedLogos[`${groupIndex}-${platform.id}`]"
+                                        :src="platform.icon"
+                                        :alt="platform.name"
+                                        class="h-[90%] w-[90%] rounded-[22%] object-contain"
+                                        loading="lazy"
+                                        decoding="async"
+                                        @error="failedLogos[`${groupIndex}-${platform.id}`] = true"
+                                    />
+                                    <span v-else class="text-[10px] font-black leading-none text-secondary">{{ platform.name }}</span>
+                                </span>
+                            </div>
                         </div>
                     </div>
-                    <div class="relative mt-3 h-1 rounded-full bg-border">
-                        <span
-                            class="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary shadow-[0_0_0_4px_rgba(249,115,22,0.16)] transition-all duration-500 ease-out"
-                            :style="{ left: `${ballPosition}%` }"
-                        />
-                    </div>
-                    <p class="mt-2 truncate text-center text-[11px] font-bold text-primary">{{ activePlatform?.name }}</p>
                 </div>
-                <p v-else class="text-center text-xs font-semibold text-muted-foreground">Mercado Libre · Seminuevos · Kavak</p>
+                <p v-else class="px-2 text-center text-xs font-semibold text-muted-foreground">
+                    Las fuentes disponibles se muestran al iniciar la búsqueda.
+                </p>
             </div>
 
             <div class="hidden bg-border lg:block" />
 
-            <div class="flex flex-col justify-center px-4 py-4 sm:px-6">
-                <p class="text-xs font-semibold leading-relaxed text-secondary sm:text-sm">
-                    Búsquedas diarias limitadas. Después, con tokens desde
-                    <strong class="text-primary">{{ formatMxn(49) }}</strong> o suscríbete desde
-                    <strong class="text-primary">{{ formatMxn(499) }}</strong> al mes.
-                    <span v-if="hasCoupon" class="font-bold text-primary"> Cupón TKNS50: 50% en tokens.</span>
-                </p>
+            <div class="flex min-w-0 flex-col justify-center px-4 py-2.5 sm:px-6">
+                <div class="rounded-2xl bg-primary/5 p-2">
+                    <div class="flex items-start gap-2">
+                        <span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                            <Zap class="h-3.5 w-3.5" />
+                        </span>
+                        <div class="min-w-0">
+                            <p class="text-[13px] font-bold leading-tight text-secondary sm:text-sm">
+                                Amplía tu búsqueda cuando lo necesites.
+                            </p>
+                            <p class="mt-0.5 text-[11px] leading-snug text-muted-foreground sm:text-xs">
+                                Compra tokens desde
+                                <strong class="font-bold text-primary">$49</strong> o actívate con una membresía desde
+                                <strong class="font-bold text-primary">$499</strong> al mes.
+                            </p>
+                            <p v-if="hasCoupon" class="mt-1 text-[11px] font-bold text-primary sm:text-xs">
+                                Cupón TKNS50: 50% en tokens.
+                            </p>
+                        </div>
+                    </div>
+                </div>
 
-                <div class="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-secondary">
+                <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-secondary">
                     <span class="rounded-full bg-muted px-2.5 py-0.5">Tokens: {{ balance }}</span>
                     <span class="rounded-full bg-muted px-2.5 py-0.5">{{ subscribed ? 'Membresía activa' : 'Sin membresía' }}</span>
                 </div>
 
-                <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                <div class="mt-1 grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
                     <Link
                         href="/panel/membresia"
                         class="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-primary/30 bg-accent/50 px-4 text-xs font-black text-primary transition hover:bg-accent"
@@ -151,3 +147,62 @@ onBeforeUnmount(stopAnimation);
         </div>
     </div>
 </template>
+
+<style scoped>
+.platforms-viewport {
+    --platform-gap: 1.5rem;
+}
+
+.platforms-track {
+    display: flex;
+    width: max-content;
+    animation: platforms-marquee 16.4s linear infinite;
+    will-change: transform;
+}
+
+.platforms-group {
+    display: flex;
+}
+
+.platform-slot {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    padding: 0 calc(var(--platform-gap) / 2);
+}
+
+.platforms-viewport:hover .platforms-track {
+    animation-play-state: paused;
+}
+
+@keyframes platforms-marquee {
+    from {
+        transform: translate3d(0, 0, 0);
+    }
+
+    to {
+        transform: translate3d(-50%, 0, 0);
+    }
+}
+
+@media (min-width: 640px) {
+    .platforms-viewport {
+        --platform-gap: 3.75rem;
+    }
+
+    .platforms-track {
+        animation-duration: 26.4s;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .platforms-viewport {
+        overflow-x: auto;
+    }
+
+    .platforms-track {
+        animation: none;
+    }
+}
+</style>
