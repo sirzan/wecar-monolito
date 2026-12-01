@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
-import { ArrowRight, Building2, Car, Check, CreditCard, Plus, Sparkles } from '@lucide/vue';
+import { Building2, Check, CreditCard, Plus, Sparkles } from '@lucide/vue';
 import PanelLayout from '@/layouts/PanelLayout.vue';
 import Button from '@/components/ui/Button.vue';
 
@@ -52,26 +52,13 @@ const formatPrice = (value: number) =>
         </div>
 
         <!-- Métricas numéricas -->
-        <div class="grid gap-4 sm:grid-cols-2">
-            <div class="rounded-3xl border border-border/70 bg-card p-5 shadow-soft">
-                <div class="flex items-center justify-between">
-                    <p class="text-xs font-bold text-muted-foreground">Mis publicaciones</p>
-                    <Car class="h-4 w-4 text-primary" />
-                </div>
-                <p class="mt-3 text-3xl font-black text-secondary">{{ stats.cars }}</p>
-                <Link href="/panel/publicaciones" class="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
-                    Ver publicaciones <ArrowRight class="h-3 w-3" />
-                </Link>
+        <div v-if="agencies.length" class="rounded-3xl border border-border/70 bg-card p-5 shadow-soft">
+            <div class="flex items-center justify-between">
+                <p class="text-xs font-bold text-muted-foreground">Autos de agencia</p>
+                <Building2 class="h-4 w-4 text-primary" />
             </div>
-
-            <div v-if="agencies.length" class="rounded-3xl border border-border/70 bg-card p-5 shadow-soft">
-                <div class="flex items-center justify-between">
-                    <p class="text-xs font-bold text-muted-foreground">Autos de agencia</p>
-                    <Building2 class="h-4 w-4 text-primary" />
-                </div>
-                <p class="mt-3 text-3xl font-black text-secondary">{{ stats.agency_cars }}</p>
-                <p class="mt-2 text-xs text-muted-foreground">Inventario compartido de red</p>
-            </div>
+            <p class="mt-3 text-3xl font-black text-secondary">{{ stats.agency_cars }}</p>
+            <p class="mt-2 text-xs text-muted-foreground">Inventario compartido de red</p>
         </div>
 
         <!-- Invitación a perfil de agencia para usuarios personales -->

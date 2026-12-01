@@ -1,29 +1,17 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
-import { Download, Heart, Landmark, LayoutDashboard, Menu, Plus, X } from '@lucide/vue';
-import { toast } from 'vue-sonner';
+import { Heart, Landmark, LayoutDashboard, Menu, Plus, X } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import Logo from '@/components/site/Logo.vue';
 import NotificationBell from '@/components/site/NotificationBell.vue';
 import NavbarInstallApp from '@/components/site/NavbarInstallApp.vue';
 import PushNotificationPrompt from '@/components/site/PushNotificationPrompt.vue';
-import { useInstallPrompt } from '@/composables/useInstallPrompt';
 import { useFavoritesStore } from '@/stores/favorites';
 
 const page = usePage<{ auth: { user: { id: string; name: string } | null } }>();
 const open = ref(false);
 const favorites = useFavoritesStore();
-const installPrompt = useInstallPrompt();
-
-const downloadApp = async () => {
-    if (installPrompt.canInstall.value) {
-        await installPrompt.install();
-        return;
-    }
-
-    toast('Para instalar la app, abre el menú del navegador y elige “Instalar app”.');
-};
 
 const links = [
     { href: '/comprar', label: 'Comprar' },
@@ -89,19 +77,12 @@ onMounted(() => void favorites.bootstrap());
                     </Button>
                 </template>
                 <template v-else>
-                    <Button as="a" href="/login" variant="ghost" size="pill" class="whitespace-nowrap text-[13.2px]">Iniciar sesión</Button>
-                    <Button as="a" href="/registro" variant="hero" size="pill" class="whitespace-nowrap text-[13.2px]">Registrarse</Button>
+                    <Button as="a" href="/vende" variant="secondary" size="pill" class="gap-1.5 whitespace-nowrap text-[13.2px]">
+                        <Plus class="h-3.5 w-3.5" /> Publicar auto
+                    </Button>
+                    <Button as="a" href="/login" variant="hero" size="pill" class="whitespace-nowrap text-[13.2px]">Iniciar sesión</Button>
                 </template>
 
-                <button
-                    type="button"
-                    aria-label="Descargar app"
-                    title="Descargar app"
-                    class="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border bg-background text-secondary transition hover:border-primary/40 hover:text-primary"
-                    @click="downloadApp"
-                >
-                    <Download class="h-4 w-4" />
-                </button>
             </div>
 
             <div class="flex shrink-0 items-center gap-1 lg:hidden">
@@ -120,15 +101,6 @@ onMounted(() => void favorites.bootstrap());
                     </span>
                 </Link>
                 <NotificationBell v-if="page.props.auth.user" />
-                <button
-                    type="button"
-                    aria-label="Descargar app"
-                    title="Descargar app"
-                    class="grid h-10 w-10 place-items-center rounded-full text-secondary transition hover:bg-accent hover:text-primary"
-                    @click="downloadApp"
-                >
-                    <Download class="h-5 w-5" />
-                </button>
                 <button
                     type="button"
                     aria-label="Menú"
@@ -164,8 +136,10 @@ onMounted(() => void favorites.bootstrap());
                         <Button as="a" href="/vende" variant="hero" size="pill" class="w-full text-[15.4px]">Publicar</Button>
                     </template>
                     <template v-else>
-                        <Button as="a" href="/login" variant="outline" size="pill" class="w-full text-[15.4px]">Iniciar sesión</Button>
-                        <Button as="a" href="/registro" variant="hero" size="pill" class="w-full text-[15.4px]">Registrarse</Button>
+                        <Button as="a" href="/vende" variant="secondary" size="pill" class="w-full gap-1.5 text-[15.4px]">
+                            <Plus class="h-3.5 w-3.5" /> Publicar auto
+                        </Button>
+                        <Button as="a" href="/login" variant="hero" size="pill" class="w-full text-[15.4px]">Iniciar sesión</Button>
                     </template>
                 </div>
             </div>
