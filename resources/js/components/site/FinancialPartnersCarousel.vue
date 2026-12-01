@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { Link } from '@inertiajs/vue3';
 import { cn } from '@/lib/utils';
 
 interface Partner {
@@ -55,24 +56,31 @@ const visiblePartners = partners.slice(0, 5);
                     :key="`${groupIndex}-${partner.name}-${idx}`"
                     class="partner-slot"
                 >
-                    <div
-                        class="flex h-12 w-full items-center justify-center rounded-xl border px-3 transition-transform hover:scale-[1.02] sm:h-14"
-                        :class="
-                            inverse
-                                ? 'border-white/15 bg-white/95 text-secondary shadow-sm backdrop-blur-xs'
-                                : 'border-border bg-card text-secondary shadow-soft'
-                        "
+                    <Link
+                        href="/credito"
+                        class="block w-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                        :aria-label="`Ver crédito con ${partner.name}`"
+                        :tabindex="groupIndex === 2 ? -1 : undefined"
                     >
-                        <img
-                            v-if="!failedPartners[`${groupIndex}-${idx}`]"
-                            :src="partner.logo"
-                            :alt="partner.name"
-                            class="h-8 w-full object-contain sm:h-9"
-                            loading="lazy"
-                            @error="failedPartners[`${groupIndex}-${idx}`] = true"
-                        />
-                        <span v-else class="text-sm font-black text-secondary">{{ partner.name }}</span>
-                    </div>
+                        <div
+                            class="flex h-12 w-full items-center justify-center rounded-xl border px-3 transition-transform hover:scale-[1.02] sm:h-14"
+                            :class="
+                                inverse
+                                    ? 'border-white/15 bg-white/95 text-secondary shadow-sm backdrop-blur-xs'
+                                    : 'border-border bg-card text-secondary shadow-soft'
+                            "
+                        >
+                            <img
+                                v-if="!failedPartners[`${groupIndex}-${idx}`]"
+                                :src="partner.logo"
+                                :alt="partner.name"
+                                class="h-8 w-full object-contain sm:h-9"
+                                loading="lazy"
+                                @error="failedPartners[`${groupIndex}-${idx}`] = true"
+                            />
+                            <span v-else class="text-sm font-black text-secondary">{{ partner.name }}</span>
+                        </div>
+                    </Link>
                 </div>
             </div>
         </div>
