@@ -812,12 +812,15 @@ const clear = () => {
                             storedExternalTotal.toLocaleString('es-MX') }} en otras plataformas)
                     </template>
                     <template v-else-if="cars.meta.total > 0">
-                        {{ cars.meta.total.toLocaleString('es-MX') }} {{ cars.meta.total === 1 ? 'auto encontrado' :
-                        'autos encontrados' }}
+                        {{ cars.meta.total.toLocaleString('es-MX') }}
+                        <template v-if="cars.meta.total === 1">auto encontrado</template>
+                        <template v-else>autos encontrados</template>
                     </template>
                     <template v-else-if="storedExternalTotal > 0">
-                        {{ storedExternalTotal.toLocaleString('es-MX') }} {{ storedExternalTotal === 1 ? 'auto
-                        encontrado' : 'autos encontrados' }} en otras plataformas
+                        {{ storedExternalTotal.toLocaleString('es-MX') }}
+                        <template v-if="storedExternalTotal === 1">auto encontrado</template>
+                        <template v-else>autos encontrados</template>
+                        en otras plataformas
                     </template>
                     <template v-else>
                         Sin resultados en el catálogo
@@ -828,8 +831,8 @@ const clear = () => {
                         :disabled="externalSearch.loading.value" @click="runExternalSearch()">
                         <LoaderCircle v-if="externalSearch.loading.value" class="h-4 w-4 animate-spin" />
                         <Globe v-else class="h-4 w-4" />
-                        {{ externalSearch.loading.value ? 'Buscando en otras plataformas…' : 'Buscar en otras
-                        plataformas' }}
+                        <template v-if="externalSearch.loading.value">Buscando en otras plataformas…</template>
+                        <template v-else>Buscar en otras plataformas</template>
                     </Button>
                     <span v-if="filtering"
                         class="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
