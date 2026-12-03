@@ -260,7 +260,7 @@ class ExternalSearchCacheService
      * @param  array<string, mixed>  $filters
      * @return array{results: array<int, array<string, mixed>>, total: int}
      */
-    public function searchListings(array $filters = [], int $limit = 24): array
+    public function searchListings(array $filters = [], int $limit = 24, int $offset = 0): array
     {
         if (ExternalListing::query()->doesntExist()) {
             $this->recentCars(60);
@@ -406,6 +406,13 @@ class ExternalSearchCacheService
 
         $total = (clone $query)->count();
 
+        if ($limit <= 0) {
+            return [
+                'results' => [],
+                'total' => $total,
+            ];
+        }
+
         match ($filters['sort'] ?? 'recent') {
             'price-asc' => $query->orderByRaw('CASE WHEN price IS NULL THEN 1 ELSE 0 END ASC')->orderBy('price'),
             'price-desc' => $query->orderByRaw('CASE WHEN price IS NULL THEN 1 ELSE 0 END ASC')->orderByDesc('price'),
@@ -414,7 +421,10 @@ class ExternalSearchCacheService
             default => $query->orderByDesc('last_seen_at')->orderByDesc('updated_at'),
         };
 
-        $rows = $query->limit(max(1, min(60, $limit)))->get();
+        $rows = $query
+            ->offset(max(0, $offset))
+            ->limit(max(1, min(60, $limit)))
+            ->get();
 
         return [
             'results' => $this->formatListingRows($rows),

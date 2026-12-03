@@ -263,19 +263,47 @@ class PublicController extends Controller
             default => $query->orderByDesc('published_at')->orderByDesc('created_at'),
         };
 
-        $cars = $query->paginate(24)->withQueryString();
-        $storedExternal = $this->externalSearch->searchStored($request->user(), $filters, 24);
+        $perPage = 24;
+        $currentPage = max(1, (int) $request->integer('page', 1));
+        $globalOffset = ($currentPage - 1) * $perPage;
+        $localTotal = (clone $query)->count();
+
+        $localCars = $globalOffset < $localTotal
+            ? (clone $query)
+                ->offset($globalOffset)
+                ->limit(min($perPage, $localTotal - $globalOffset))
+                ->get()
+            : collect();
+
+        $externalLimit = max(0, $perPage - $localCars->count());
+        $externalOffset = max(0, $globalOffset - $localTotal);
+        $storedExternal = $this->externalSearch->searchStored(
+            $request->user(),
+            $filters,
+            $externalLimit,
+            $externalOffset,
+        );
+
+        $combinedTotal = $localTotal + $storedExternal['total'];
+        $combinedLastPage = max(1, (int) ceil($combinedTotal / $perPage));
 
         return Inertia::render('Public/Comprar', [
             'filters' => $filters,
             'cars' => [
-                'data' => CarResource::collection($cars->items())->resolve($request),
+                'data' => CarResource::collection($localCars)->resolve($request),
                 'meta' => [
-                    'current_page' => $cars->currentPage(),
-                    'last_page' => $cars->lastPage(),
-                    'per_page' => $cars->perPage(),
-                    'total' => $cars->total(),
+                    'current_page' => $currentPage,
+                    'last_page' => $combinedLastPage,
+                    'per_page' => $perPage,
+                    'total' => $localTotal,
                 ],
+            ],
+            'pagination' => [
+                'current_page' => $currentPage,
+                'last_page' => $combinedLastPage,
+                'per_page' => $perPage,
+                'total' => $combinedTotal,
+                'base_path' => '/'.ltrim($request->path(), '/'),
             ],
             'options' => $this->catalogOptions(),
             'externalCars' => $storedExternal['results'],

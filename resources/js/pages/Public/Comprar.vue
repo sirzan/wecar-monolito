@@ -27,6 +27,7 @@ defineOptions({ layout: PublicLayout });
 const props = defineProps<{
     filters: Record<string, string>;
     cars: { data: CarCardData[]; meta: { current_page: number; last_page: number; per_page: number; total: number } };
+    pagination?: { current_page: number; last_page: number; per_page: number; total: number; base_path?: string };
     externalCars: ExternalCar[];
     externalTotal?: number;
     smartSearch?: boolean;
@@ -386,6 +387,9 @@ const normalizeRanges = () => {
     }
 };
 
+const currentPage = computed(() => props.pagination?.current_page ?? props.cars.meta.current_page);
+const lastPage = computed(() => props.pagination?.last_page ?? props.cars.meta.last_page);
+const paginationBasePath = computed(() => props.pagination?.base_path ?? '/comprar');
 const storedExternalTotal = computed(() => Math.max(props.externalTotal ?? props.externalCars.length, cachedExternalCars.value.length));
 const combinedResultsTotal = computed(() => props.cars.meta.total + storedExternalTotal.value);
 
@@ -955,7 +959,12 @@ const clear = () => {
                 </div>
             </div>
 
-            <Pagination :current-page="cars.meta.current_page" :last-page="cars.meta.last_page" :base-query="filters" />
+            <Pagination
+                :current-page="currentPage"
+                :last-page="lastPage"
+                :base-path="paginationBasePath"
+                :base-query="filters"
+            />
 
             <div v-if="externalSearch.enabled.value" class="mt-10 border-t border-border pt-6">
                 <SearchTokensCard :status="externalSearch.status.value" :on-search="() => runExternalSearch()" />
