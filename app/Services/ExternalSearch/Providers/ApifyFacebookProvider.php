@@ -7,6 +7,7 @@ use App\Services\ExternalSearch\ExternalCarNormalizer;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class ApifyFacebookProvider
@@ -64,11 +65,11 @@ class ApifyFacebookProvider
         $cleanQuery = $this->buildMarketplaceQuery($query, $specs);
         $searchUrl = $base.(str_contains($base, '?') ? '&' : '?').'query='.urlencode($cleanQuery);
         $limit = max(1, min(50, (int) config('services.apify.facebook_results_limit', 15)));
-        $timeout = max(12, min(60, (int) config('services.apify.facebook_timeout', 25)));
+        $timeout = max(15, min(90, (int) config('services.apify.facebook_timeout', 45)));
 
         try {
             return Http::connectTimeout(5)
-                ->timeout($timeout + 5)
+                ->timeout($timeout + 10)
                 ->async()
                 ->post('https://api.apify.com/v2/acts/'.self::ACTOR.'/run-sync-get-dataset-items?token='.urlencode($token).'&timeout='.$timeout, [
                     'startUrls' => [['url' => $searchUrl]],
@@ -115,6 +116,10 @@ class ApifyFacebookProvider
     {
         if (! $response instanceof Response) {
             if ($response instanceof \Throwable) {
+                Log::warning('Apify Facebook request threw an exception', [
+                    'query' => $query,
+                    'error' => $response->getMessage(),
+                ]);
                 report($response);
             }
 
@@ -122,6 +127,11 @@ class ApifyFacebookProvider
         }
 
         if (! $response->successful()) {
+            Log::warning('Apify Facebook returned non-success status', [
+                'query' => $query,
+                'status' => $response->status(),
+                'body' => Str::limit($response->body(), 300),
+            ]);
             report(new \RuntimeException('Apify '.$response->status().' (Facebook)'));
 
             return [];
@@ -140,39 +150,49 @@ class ApifyFacebookProvider
         $this->persistDebug($query, $items);
 
         $cars = [];
+        $dropped = [
+            'status_flag' => 0,
+            'missing_title' => 0,
+            'missing_url' => 0,
+            'invalid_car' => 0,
+            'query_mismatch' => 0,
+        ];
 
         foreach ($items as $item) {
             if (! is_array($item) || ($item['is_sold'] ?? false) || ($item['is_pending'] ?? false) || ($item['is_hidden'] ?? false)) {
+                $dropped['status_flag']++;
+
                 continue;
             }
 
-            $title = trim((string) ($item['marketplace_listing_title'] ?? $item['custom_title'] ?? ''));
+            $title = trim((string) (
+                $item['marketplace_listing_title']
+                ?? $item['custom_title']
+                ?? $item['title']
+                ?? $item['listing_title']
+                ?? ''
+            ));
 
             if ($title === '') {
+                $dropped['missing_title']++;
+
                 continue;
             }
 
             $listingUrl = $this->resolveListingUrl($item);
 
             if ($listingUrl === '') {
+                $dropped['missing_url']++;
+
                 continue;
             }
 
-            $locationData = data_get($item, 'location.reverse_geocode');
-            $locationText = collect([
-                data_get($locationData, 'city'),
-                data_get($locationData, 'state'),
-            ])->filter()->implode(', ');
-
-            if ($locationText === '') {
-                $locationText = (string) data_get($locationData, 'city_page.display_name', '');
-            }
-
+            $locationText = $this->extractLocation($item);
             $photos = $this->extractImages($item);
 
             $car = $this->normalizer->normalize([
                 'title' => $title,
-                'price' => $this->parsePrice($item['listing_price'] ?? null),
+                'price' => $this->parsePrice($item['listing_price'] ?? $item['price'] ?? $item['formatted_price'] ?? null),
                 'year' => $this->extractYear($item, $title),
                 'km' => $this->extractKm($item),
                 'location' => $locationText ?: null,
@@ -181,9 +201,26 @@ class ApifyFacebookProvider
                 'sourceUrl' => $listingUrl,
             ], $platform, true);
 
-            if ($car && $this->normalizer->matchesQuery($car, $query, $specs)) {
-                $cars[$car['id']] = $car;
+            if (! $car) {
+                $dropped['invalid_car']++;
+
+                continue;
             }
+
+            if ($this->normalizer->matchesQuery($car, $query, $specs)) {
+                $cars[$car['id']] = $car;
+            } else {
+                $dropped['query_mismatch']++;
+            }
+        }
+
+        if ($cars === []) {
+            Log::warning('Apify Facebook returned items but none passed filtering', [
+                'query' => $query,
+                'raw_count' => count($items),
+                'dropped' => $dropped,
+                'sample_keys' => is_array($items[0] ?? null) ? array_slice(array_keys($items[0]), 0, 20) : [],
+            ]);
         }
 
         return array_slice(array_values($cars), 0, 12);
@@ -240,13 +277,50 @@ class ApifyFacebookProvider
             return 'https://www.facebook.com/marketplace/item/'.$item['id'];
         }
 
-        $rawUrl = trim((string) ($item['listingUrl'] ?? $item['url'] ?? ''));
+        $rawUrl = trim((string) (
+            $item['listingUrl']
+            ?? $item['marketplace_listing_url']
+            ?? $item['itemUrl']
+            ?? $item['url']
+            ?? ''
+        ));
 
         if ($rawUrl === '') {
             return '';
         }
 
         return str_replace('://m.facebook.com/', '://www.facebook.com/', $rawUrl);
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     */
+    private function extractLocation(array $item): string
+    {
+        $locationData = data_get($item, 'location.reverse_geocode');
+        $locationText = collect([
+            data_get($locationData, 'city'),
+            data_get($locationData, 'state'),
+        ])->filter()->implode(', ');
+
+        if ($locationText !== '') {
+            return $locationText;
+        }
+
+        $fallbacks = [
+            data_get($locationData, 'city_page.display_name'),
+            data_get($item, 'location_text.text'),
+            data_get($item, 'location.city'),
+            is_string($item['location'] ?? null) ? $item['location'] : null,
+        ];
+
+        foreach ($fallbacks as $candidate) {
+            if (is_string($candidate) && trim($candidate) !== '') {
+                return trim($candidate);
+            }
+        }
+
+        return '';
     }
 
     /**
@@ -265,14 +339,21 @@ class ApifyFacebookProvider
             }
 
             return $this->normalizer->cleanImageUrl(
-                $photo['photo_image_url'] ?? $photo['uri'] ?? data_get($photo, 'image.uri'),
+                $photo['photo_image_url']
+                ?? $photo['uri']
+                ?? $photo['url']
+                ?? data_get($photo, 'image.uri')
+                ?? data_get($photo, 'image.url')
+                ?? data_get($photo, 'photo.image.uri')
             );
         };
 
         $candidates = [
             $extract($item['primary_listing_photo'] ?? null),
+            $extract($item['primary_listing_photo_url'] ?? null),
             ...array_map($extract, is_array($item['listing_photos'] ?? null) ? $item['listing_photos'] : []),
             $extract($item['image'] ?? null),
+            $extract($item['imageUrl'] ?? null),
             ...array_map($extract, is_array($item['images'] ?? null) ? $item['images'] : []),
             ...array_map($extract, is_array($item['photos'] ?? null) ? $item['photos'] : []),
         ];
@@ -288,11 +369,24 @@ class ApifyFacebookProvider
             return $amount > 0 ? (int) round($amount) : null;
         }
 
+        if (is_string($price)) {
+            $cleaned = preg_replace('/[^\d.]/', '', $price) ?? '';
+            $amount = $cleaned !== '' ? (float) $cleaned : 0.0;
+
+            return $amount > 0 ? (int) round($amount) : null;
+        }
+
         if (! is_array($price)) {
             return null;
         }
 
-        $raw = $price['amount'] ?? $price['formatted_amount'] ?? $price['amount_with_offset_in_currency'] ?? null;
+        $raw = $price['amount'] ?? $price['formatted_amount'] ?? null;
+
+        if ($raw === null && isset($price['amount_with_offset_in_currency']) && is_numeric($price['amount_with_offset_in_currency'])) {
+            $amount = ((float) $price['amount_with_offset_in_currency']) / 100;
+
+            return $amount > 0 ? (int) round($amount) : null;
+        }
 
         if ($raw === null) {
             return null;
@@ -334,6 +428,16 @@ class ApifyFacebookProvider
      */
     private function extractYear(array $item, string $title): ?int
     {
+        foreach ([$item['vehicle_year'] ?? null, $item['year'] ?? null] as $explicitYear) {
+            if (is_numeric($explicitYear)) {
+                $year = (int) $explicitYear;
+
+                if ($year >= 1995 && $year <= (int) date('Y') + 1) {
+                    return $year;
+                }
+            }
+        }
+
         $subtitles = is_array($item['custom_sub_titles_with_rendering_flags'] ?? null)
             ? implode(' ', array_map(fn ($entry) => is_array($entry) ? (string) ($entry['subtitle'] ?? '') : '', $item['custom_sub_titles_with_rendering_flags']))
             : '';

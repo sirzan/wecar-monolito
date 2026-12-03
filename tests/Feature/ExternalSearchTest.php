@@ -1750,3 +1750,55 @@ it('parses real multiline markdown cards from kavak, seminuevos, mercadolibre an
         ->and($results->firstWhere('platformId', 'kavak')['price'])->toBe(293999)
         ->and($results->firstWhere('platformId', 'autocosmos')['title'])->toBe('Toyota Corolla 2022 LE Aut');
 });
+
+it('keeps apify facebook marketplace listings even when facebook redirects server-side checks to login and supports alternative payload fields', function () {
+    Cache::flush();
+    config()->set('services.firecrawl.key', '');
+    config()->set('services.apify.token', 'apify-test-token');
+    config()->set('services.apify.facebook_enabled', true);
+    config()->set('services.apify.facebook_timeout', 45);
+    config()->set('external_search.verify_live_cars', true);
+
+    Http::fake(function (Request $request) {
+        $url = $request->url();
+
+        if (str_contains($url, 'api.apify.com')) {
+            return Http::response([
+                [
+                    'id' => '987654321012345',
+                    'title' => 'Toyota Highlander 2018 Limited',
+                    'listing_price' => ['amount_with_offset_in_currency' => '41500000'],
+                    'vehicle_year' => 2018,
+                    'location_text' => ['text' => 'Monterrey, Nuevo León'],
+                    'listing_photos' => [
+                        ['photo' => ['image' => ['uri' => 'https://scontent.fmty1-1.fna.fbcdn.net/v/t39.30808-6/highlander.jpg?_nc_ohc=icon_token&oh=abc']]],
+                    ],
+                ],
+            ]);
+        }
+
+        if (str_contains($url, 'fbcdn.net')) {
+            return Http::response('', 403);
+        }
+
+        // Simula el comportamiento real de Facebook en producción redirigiendo bots sin cookies a /login
+        if (str_contains($url, 'facebook.com/marketplace/item')) {
+            return Http::response('', 302, ['Location' => 'https://www.facebook.com/login/?next='.urlencode($url)]);
+        }
+
+        return Http::response('', 200);
+    });
+
+    $response = $this->postJson('/api/external-search', [
+        'q' => 'Toyota Highlander 2018',
+    ])->assertOk();
+
+    $results = $response->json('results');
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['platformId'])->toBe('facebook')
+        ->and($results[0]['title'])->toBe('Toyota Highlander 2018 Limited')
+        ->and($results[0]['price'])->toBe(415000)
+        ->and($results[0]['year'])->toBe(2018)
+        ->and($results[0]['location'])->toBe('Monterrey, Nuevo León');
+});
