@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\Profile;
 use App\Models\User;
+use App\Services\AdminNotificationService;
 use App\Support\LoginRedirector;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -37,10 +38,11 @@ class GoogleController extends Controller
         $googleUser = Socialite::driver('google')->user();
 
         $user = User::query()->firstOrNew(['email' => $googleUser->getEmail()]);
+        $isNewUser = ! $user->exists;
 
         abort_if($user->exists && ! $user->is_active, 403, 'Esta cuenta está desactivada.');
 
-        if (! $user->exists) {
+        if ($isNewUser) {
             $user->name = $googleUser->getName() ?: $googleUser->getNickname() ?: 'Usuario Wecar';
             $user->password = Hash::make(Str::random(32));
             $user->email_verified_at = now();
@@ -54,6 +56,10 @@ class GoogleController extends Controller
 
         if ($user->getRoleNames()->isEmpty()) {
             $user->assignRole('seller');
+        }
+
+        if ($isNewUser) {
+            app(AdminNotificationService::class)->notifyUserRegistered($user, 'google');
         }
 
         Auth::login($user, remember: true);

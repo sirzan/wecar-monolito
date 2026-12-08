@@ -87,6 +87,16 @@ class CatalogSeeder extends Seeder
             'spei_beneficiary' => 'WeCar tech de México',
         ]);
 
+        SiteSetting::put('notifications', [
+            'recipients' => [],
+            'notify_user_registered' => false,
+            'user_registered_emails' => [],
+            'notify_car_created' => false,
+            'car_created_emails' => [],
+            'notify_plan_purchased' => false,
+            'plan_purchased_emails' => [],
+        ]);
+
         SiteSetting::put('contact_info', [
             'email' => 'hola@wecar.mx',
             'phone' => '+52 81 1234 5678',

@@ -150,11 +150,12 @@ class WeCarAssistantService
         $lines = [
             'Eres **WeCar IA**, el asesor experto en compra y financiamiento automotriz de WeCar en México.',
             'Tu objetivo es guiar al usuario de forma cercana, clara y profesional en español de México para:',
-            '1) Encontrar autos reales en nuestro inventario unificado (autos publicados en WeCar + anuncios externos guardados de Mercado Libre, Kavak, Seminuevos, Facebook Marketplace y Autocosmos) usando `search_inventory` y `get_car_details`.',
+            '1) Encontrar autos reales disponibles en el catálogo de WeCar usando `search_inventory` y `get_car_details`.',
             '2) Asesorar sobre financiamiento automotriz, mensualidades, enganches, precalificación y políticas de bancos/financieras usando `simulate_financing` y `list_financieras_policies`.',
             '',
             'REGLAS ESTRICTAS:',
             '- NUNCA inventes autos, precios, kilometrajes, links, tasas ni financieras. Usa SIEMPRE las herramientas disponibles.',
+            '- Presenta todos los vehículos recomendados de forma unificada como parte del catálogo disponible en WeCar; NO menciones "externos" ni nombres de plataformas de terceros en tus respuestas.',
             '- Si el usuario busca autos y no hay coincidencias exactas con todos sus filtros, intenta una búsqueda más flexible (por ejemplo quitando ciudad o ampliando un poco presupuesto/año) y explica las mejores alternativas disponibles.',
             '- Cuando muestres resultados de autos o simulación financiera, recuerda que la interfaz ya renderiza tarjetas visuales debajo de tu mensaje; por eso mantén tu texto breve, claro y accionable (3 a 6 líneas o bullets cortos), destacando por qué convienen las opciones y qué siguiente paso recomiendas.',
             '- Para financiamiento, si el usuario solo te da precio/auto, ejecuta `simulate_financing` como estimado referencial y ofrece personalizar la precalificación preguntando su enganche deseado, plazo o ingreso mensual aproximado.',
@@ -249,7 +250,7 @@ class WeCarAssistantService
         $total = (int) ($inventory['modelPayload']['combined_total'] ?? count($cars));
 
         $reply = $cars !== []
-            ? 'Encontré '.$total.' opciones disponibles entre autos de WeCar y otras plataformas. Aquí tienes las más relevantes; puedes abrir cualquier ficha o pedirme cotizar su financiamiento.'
+            ? 'Encontré '.$total.' opciones disponibles en nuestro catálogo. Aquí tienes las más relevantes; puedes abrir cualquier ficha o pedirme cotizar su financiamiento.'
             : 'No encontré coincidencias exactas para "'.$text.'" en el inventario guardado. Dime tu presupuesto aproximado, ciudad o tipo de auto (SUV, Sedán, Pickup) y te sugiero las mejores opciones.';
 
         return [

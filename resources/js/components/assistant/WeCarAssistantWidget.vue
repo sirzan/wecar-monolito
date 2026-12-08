@@ -223,7 +223,7 @@ onBeforeUnmount(() => {
                         <div class="min-w-0">
                             <h2 class="truncate text-sm font-bold tracking-tight">WeCar IA</h2>
                             <p class="truncate text-[11px] text-white/75">
-                                Autos WeCar, externos y financiamiento
+                                Autos disponibles y financiamiento
                             </p>
                         </div>
                     </div>
@@ -286,7 +286,7 @@ onBeforeUnmount(() => {
                                 ¡Hola! Soy tu asesor inteligente de WeCar.
                             </p>
                             <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
-                                Puedo buscar autos en nuestro inventario de WeCar y en plataformas externas (Kavak, Mercado Libre, Facebook Marketplace, Seminuevos y Autocosmos), además de simular tu crédito y comparar bancos reales.
+                                Puedo ayudarte a encontrar el auto ideal en nuestro catálogo, simular tu crédito automotriz y comparar opciones de financieras reales.
                             </p>
                         </div>
 
@@ -355,12 +355,6 @@ onBeforeUnmount(() => {
                                         <div v-else class="grid h-full w-full place-items-center text-muted-foreground">
                                             <CarIcon class="h-6 w-6 opacity-50" />
                                         </div>
-                                        <span
-                                            class="absolute top-1 left-1 rounded-md px-1.5 py-0.5 text-[9px] font-bold tracking-tight text-white shadow-sm"
-                                            :style="{ backgroundColor: car.platformColor || '#0f1729' }"
-                                        >
-                                            {{ car.platformName }}
-                                        </span>
                                     </div>
 
                                     <div class="flex min-w-0 flex-1 flex-col justify-between">
@@ -580,7 +574,7 @@ onBeforeUnmount(() => {
                         </button>
                     </div>
                     <p class="mt-1.5 text-center text-[10px] text-muted-foreground/80">
-                        Precios y mensualidades referenciales · Inventario real de WeCar y externos
+                        Precios y mensualidades referenciales · Catálogo WeCar
                     </p>
                 </form>
             </section>

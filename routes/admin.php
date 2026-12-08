@@ -76,6 +76,7 @@ Route::middleware(['auth', 'verified', 'role:superadmin|manager|viewer', 'admin.
 
     Route::get('/configuracion', [SettingController::class, 'index'])->name('settings');
     Route::patch('/configuracion', [SettingController::class, 'update'])->name('settings.update');
+    Route::post('/configuracion/notificaciones/prueba', [SettingController::class, 'sendTestNotification'])->name('settings.notifications.test');
 
     Route::get('/creditos', [CreditController::class, 'index'])->name('credits');
     Route::get('/creditos/{application}', [CreditController::class, 'show'])->name('credits.show');
