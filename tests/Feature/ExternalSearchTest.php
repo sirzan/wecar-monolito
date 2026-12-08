@@ -529,7 +529,7 @@ it('persists sparse results so they appear in comprar and supports refresh', fun
         ->and(ExternalSearchCache::query()->count())->toBe(1);
 
     $second = $this->postJson('/api/external-search', array_merge(externalCriteria('Toyota', 'Corolla', 2025), ['refresh' => true]))->assertOk();
-    expect($second->json('results'))->toHaveCount(3)
+    expect($second->json('results'))->toHaveCount(1)
         ->and(ExternalSearchCache::query()->count())->toBe(1);
 });
 
@@ -953,8 +953,8 @@ it('rejects listing pages, banners, kavak base64 svg placeholders and null-price
 
     $results = collect($response->json('results'));
 
-    expect($results)->toHaveCount(3)
-        ->and($results->pluck('platformId')->unique()->all())->toEqualCanonicalizing(['seminuevos', 'kavak', 'autocosmos']);
+    expect($results)->toHaveCount(1)
+        ->and($results->pluck('platformId')->unique()->all())->toEqualCanonicalizing(['seminuevos']);
 
     foreach ($results as $car) {
         expect($car['price'])->toBeInt()->toBeGreaterThan(25000)
@@ -1284,7 +1284,7 @@ it('repairs corrupted external listing titles and cache rows', function () {
         ->and($cache->results[0]['title'])->toBe('Acura MDX 2022');
 });
 
-it('searches all five platforms including apify facebook marketplace and returns 15 balanced verified results', function () {
+it('searches the active platforms including apify facebook marketplace and returns balanced verified results', function () {
     Cache::flush();
     config()->set('services.firecrawl.key', 'fc-test-key');
     config()->set('services.openai.key', null);
@@ -1398,64 +1398,6 @@ it('searches all five platforms including apify facebook marketplace and returns
                 ]);
             }
 
-            if (in_array('kavak.com', $domains, true)) {
-                return Http::response([
-                    'data' => [[
-                        'url' => 'https://www.kavak.com/mx/seminuevos/toyota/corolla/2022',
-                        'links' => [
-                            'https://www.kavak.com/mx/seminuevos/toyota-corolla-2022-id-610001',
-                            'https://www.kavak.com/mx/seminuevos/toyota-corolla-2022-id-610002',
-                            'https://www.kavak.com/mx/seminuevos/toyota-corolla-2022-id-610003',
-                            'https://www.kavak.com/mx/seminuevos/toyota-corolla-2022-id-610004',
-                        ],
-                        'images' => [
-                            'https://cdn.kavak.services/610001.jpg',
-                            'https://cdn.kavak.services/610002.jpg',
-                            'https://cdn.kavak.services/610003.jpg',
-                            'https://cdn.kavak.services/610004.jpg',
-                        ],
-                        'markdown' => implode("\n", [
-                            '[Toyota Corolla LE 2022](/mx/seminuevos/toyota-corolla-2022-id-610001)',
-                            '$359,000 · 31,000 km',
-                            '[Toyota Corolla SE 2022](/mx/seminuevos/toyota-corolla-2022-id-610002)',
-                            '$382,000 · 26,500 km',
-                            '[Toyota Corolla XLE 2022](/mx/seminuevos/toyota-corolla-2022-id-610003)',
-                            '$405,000 · 19,200 km',
-                            '[Toyota Corolla Hybrid 2022](/mx/seminuevos/toyota-corolla-2022-id-610004)',
-                            '$429,000 · 16,000 km',
-                        ]),
-                    ]],
-                ]);
-            }
-
-            if (in_array('www.autocosmos.com.mx', $domains, true)) {
-                return Http::response([
-                    'data' => [[
-                        'url' => 'https://www.autocosmos.com.mx/auto/usado/toyota/corolla',
-                        'links' => [
-                            'https://www.autocosmos.com.mx/auto/usado/toyota/corolla/le/aa11bb22cc33',
-                            'https://www.autocosmos.com.mx/auto/usado/toyota/corolla/se/bb22cc33dd44',
-                            'https://www.autocosmos.com.mx/auto/usado/toyota/corolla/xle/cc33dd44ee55',
-                            'https://www.autocosmos.com.mx/auto/usado/toyota/corolla/base/dd44ee55ff66',
-                        ],
-                        'images' => [
-                            'https://cdn.autocosmos.com.mx/corolla-1.jpg',
-                            'https://cdn.autocosmos.com.mx/corolla-2.jpg',
-                            'https://cdn.autocosmos.com.mx/corolla-3.jpg',
-                            'https://cdn.autocosmos.com.mx/corolla-4.jpg',
-                        ],
-                        'json' => [
-                            'autos' => [
-                                ['title' => 'Toyota Corolla LE 2022', 'price' => 342000, 'year' => 2022, 'imageUrl' => 'https://cdn.autocosmos.com.mx/corolla-1.jpg', 'sourceUrl' => 'https://www.autocosmos.com.mx/auto/usado/toyota/corolla/le/aa11bb22cc33'],
-                                ['title' => 'Toyota Corolla SE 2022', 'price' => 372000, 'year' => 2022, 'imageUrl' => 'https://cdn.autocosmos.com.mx/corolla-2.jpg', 'sourceUrl' => 'https://www.autocosmos.com.mx/auto/usado/toyota/corolla/se/bb22cc33dd44'],
-                                ['title' => 'Toyota Corolla XLE 2022', 'price' => 396000, 'year' => 2022, 'imageUrl' => 'https://cdn.autocosmos.com.mx/corolla-3.jpg', 'sourceUrl' => 'https://www.autocosmos.com.mx/auto/usado/toyota/corolla/xle/cc33dd44ee55'],
-                                ['title' => 'Toyota Corolla Base 2022', 'price' => 328000, 'year' => 2022, 'imageUrl' => 'https://cdn.autocosmos.com.mx/corolla-4.jpg', 'sourceUrl' => 'https://www.autocosmos.com.mx/auto/usado/toyota/corolla/base/dd44ee55ff66'],
-                            ],
-                        ],
-                    ]],
-                ]);
-            }
-
             return Http::response(['data' => []]);
         }
 
@@ -1479,20 +1421,16 @@ it('searches all five platforms including apify facebook marketplace and returns
     $results = collect($response->json('results'));
     $byPlatform = $results->countBy('platformId')->all();
 
-    expect($results)->toHaveCount(15)
+    expect($results)->toHaveCount(12)
         ->and($response->json('platformsSearched'))->toEqualCanonicalizing([
             'Mercado Libre Autos',
             'Facebook Marketplace',
             'Seminuevos.com',
-            'Kavak',
-            'Autocosmos',
         ])
         ->and($byPlatform)->toMatchArray([
-            'mercadolibre' => 3,
-            'facebook' => 3,
-            'seminuevos' => 3,
-            'kavak' => 3,
-            'autocosmos' => 3,
+            'mercadolibre' => 4,
+            'facebook' => 4,
+            'seminuevos' => 4,
         ]);
 });
 
@@ -1662,7 +1600,7 @@ it('automatically refreshes partial cache with fewer than six results to gather 
         ->and($attempt)->toBe(2);
 });
 
-it('parses real multiline markdown cards from kavak, seminuevos, mercadolibre and autocosmos without openai', function () {
+it('parses real multiline markdown cards from seminuevos and mercadolibre without openai', function () {
     Cache::flush();
     config()->set('services.firecrawl.key', 'fc-test-key');
     config()->set('services.openai.key', null);
@@ -1670,14 +1608,12 @@ it('parses real multiline markdown cards from kavak, seminuevos, mercadolibre an
     config()->set('external_search.verify_live_cars', false);
 
     $normalizer = app(ExternalCarNormalizer::class);
-    $kavakPhoto = 'https://images.prd.kavak.io//'.rtrim(strtr(base64_encode('{"bucket":"kavak-images","key":"images/546053/EXTERIOR-front.jpeg"}'), '+/', '-_'), '=');
-
     expect($normalizer->isDetailUrl('https://www.kavak.com/mx/usado/toyota-corolla-18_le_cvt-sedan-2022', 'kavak'))->toBeTrue()
         ->and($normalizer->isDetailUrl('https://www.autocosmos.com.mx/Publications/Clasified?id=2976035', 'autocosmos'))->toBeTrue()
         ->and($normalizer->cleanUrl('https://auto.mercadolibre.com.mx/MLM-6624800088-toyota-corolla-18-hybrid-cvt-_JM\\#polycard_client=search-desktop'))
         ->toBe('https://auto.mercadolibre.com.mx/MLM-6624800088-toyota-corolla-18-hybrid-cvt-_JM');
 
-    Http::fake(function (Request $request) use ($kavakPhoto) {
+    Http::fake(function (Request $request) {
         if (! str_contains($request->url(), 'api.firecrawl.dev/v2/search')) {
             return Http::response('', 200);
         }
@@ -1715,26 +1651,6 @@ it('parses real multiline markdown cards from kavak, seminuevos, mercadolibre an
             ]);
         }
 
-        if (in_array('kavak.com', $domains, true)) {
-            return Http::response([
-                'data' => [[
-                    'url' => 'https://www.kavak.com/mx/seminuevos/toyota/corolla/2022',
-                    'markdown' => "[![Toyota • Corolla]({$kavakPhoto})\\\n\\\n**Toyota • Corolla** \\\n\\\n2022 • 58,027 km • 1.8 LE HYBRID AUTO\\\n\\\nPrecio desde\\\n\\\n\$293,999\\\n\\\n\$5,630 / mes\\*\\\n\\\nCiudad de México](https://www.kavak.com/mx/usado/toyota-corolla-18_le_hybrid_auto-sedan-2022)",
-                ]],
-            ]);
-        }
-
-        if (in_array('www.autocosmos.com.mx', $domains, true)) {
-            return Http::response([
-                'data' => [[
-                    'url' => 'https://www.autocosmos.com.mx/Publications/Clasified?id=2976035',
-                    'title' => 'Toyota Corolla 2022 LE Aut usado en venta en Querétaro - Autocosmos',
-                    'images' => ['https://acroadtrip.blob.core.windows.net/publicaciones-imagenes/Medium/toyota/corolla/mx/RT_PU_1.webp'],
-                    'markdown' => "![Toyota Corolla](https://acroadtrip.blob.core.windows.net/publicaciones-imagenes/Medium/toyota/corolla/mx/RT_PU_1.webp)\nPrecio \$345,000\n74,447 km",
-                ]],
-            ]);
-        }
-
         return Http::response(['data' => []]);
     });
 
@@ -1743,12 +1659,10 @@ it('parses real multiline markdown cards from kavak, seminuevos, mercadolibre an
 
     $results = collect($response->json('results'));
 
-    expect($results)->toHaveCount(4)
-        ->and($results->pluck('platformId')->all())->toEqualCanonicalizing(['mercadolibre', 'seminuevos', 'kavak', 'autocosmos'])
+    expect($results)->toHaveCount(2)
+        ->and($results->pluck('platformId')->all())->toEqualCanonicalizing(['mercadolibre', 'seminuevos'])
         ->and($results->firstWhere('platformId', 'mercadolibre')['price'])->toBe(385000)
-        ->and($results->firstWhere('platformId', 'seminuevos')['km'])->toBe(17534)
-        ->and($results->firstWhere('platformId', 'kavak')['price'])->toBe(293999)
-        ->and($results->firstWhere('platformId', 'autocosmos')['title'])->toBe('Toyota Corolla 2022 LE Aut');
+        ->and($results->firstWhere('platformId', 'seminuevos')['km'])->toBe(17534);
 });
 
 it('keeps apify facebook marketplace listings even when facebook redirects server-side checks to login and supports alternative payload fields', function () {

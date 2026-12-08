@@ -105,6 +105,10 @@ export function useCarVersions(options: UseCarVersionsOptions = {}) {
                 params.set('fast', '1');
             }
 
+            if (query.force) {
+                params.set('refresh', '1');
+            }
+
             const response = await fetch(`/api/car-versions?${params.toString()}`, {
                 headers: { Accept: 'application/json' },
                 signal: controller.signal,
@@ -121,7 +125,10 @@ export function useCarVersions(options: UseCarVersionsOptions = {}) {
 
             const list: CarVersionOption[] = Array.isArray(payload.versions) ? payload.versions : [];
             versions.value = list;
-            versionCache.set(key, list);
+
+            if (list.length > 0) {
+                versionCache.set(key, list);
+            }
 
             return list;
         } catch (err) {

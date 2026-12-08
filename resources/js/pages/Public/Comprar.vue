@@ -12,10 +12,12 @@ import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import MoneyInput from '@/components/ui/MoneyInput.vue';
 import ExternalCarCard from '@/components/external/ExternalCarCard.vue';
+import ExternalSearchAnimation from '@/components/external/ExternalSearchAnimation.vue';
 import ExternalSearchLimitModal from '@/components/external/ExternalSearchLimitModal.vue';
 import SearchTokensCard from '@/components/external/SearchTokensCard.vue';
 import SearchRewardAdDialog from '@/components/external/SearchRewardAdDialog.vue';
 import TypingPlaceholder from '@/components/site/TypingPlaceholder.vue';
+import { useCarVersions } from '@/composables/useCarVersions';
 import { useExternalSearch } from '@/composables/useExternalSearch';
 import { resolveSmartFilters } from '@/composables/useSmartSearch';
 import { vehicleYears } from '@/lib/carCatalog';
@@ -46,6 +48,8 @@ const props = defineProps<{
     seo: { title: string; description: string; canonical: string; noindex?: boolean };
 }>();
 
+const yearRangeEnabled = ref(Boolean(props.filters.max_year && props.filters.max_year !== props.filters.min_year));
+
 const form = ref({
     q: props.filters.q ?? '',
     brand: props.filters.brand ?? '',
@@ -59,7 +63,7 @@ const form = ref({
     min_price: props.filters.min_price ?? '',
     max_price: props.filters.max_price ?? '',
     min_year: props.filters.min_year ?? '',
-    max_year: props.filters.max_year ?? '',
+    max_year: yearRangeEnabled.value ? props.filters.max_year ?? '' : '',
     min_km: props.filters.min_km ?? '',
     max_km: props.filters.max_km ?? '',
     sort: props.filters.sort ?? 'recent',
@@ -95,6 +99,12 @@ const chooseSort = (value: string) => {
     sortOpen.value = false;
 };
 
+const handleYearRangeToggle = () => {
+    if (!yearRangeEnabled.value) {
+        form.value.max_year = '';
+    }
+};
+
 const openGroups = ref<Record<string, boolean>>({
     brand: true,
     model: true,
@@ -123,18 +133,17 @@ const modelOptions = computed(() =>
         : [],
 );
 
-const versionOptions = computed(() =>
-    form.value.model ? props.options.versions.filter((version) => version.model_id === form.value.model) : [],
-);
-
 const showFilters = ref(false);
 const filtering = ref(false);
 const aiLoading = ref(false);
 const suspendWatchers = ref(false);
-const smartFallback = ref(false);
 const externalSearch = useExternalSearch();
 const rewardOpen = ref(false);
+const externalFallbackPending = ref(false);
+const pendingSearch = ref(false);
 let debounce: ReturnType<typeof setTimeout> | null = null;
+let externalFallbackDebounce: ReturnType<typeof setTimeout> | null = null;
+let catalogRequestVersion = 0;
 
 const searchInputRef = ref<HTMLInputElement | null>(null);
 const lastExternalRequest = ref<{ criteria: ExternalSearchCriteria; query: string } | null>(null);
@@ -143,6 +152,16 @@ const externalBrandId = computed(
     () => props.options.brands.find((brand) => brand.slug === form.value.brand)?.id ?? '',
 );
 
+const hasSearchCriteria = computed(() => Boolean(
+    form.value.q.trim()
+    || externalBrandId.value
+    || form.value.model
+    || form.value.version
+    || form.value.city
+    || form.value.min_year
+    || form.value.max_year,
+));
+
 const externalExactYear = computed(() => {
     const min = form.value.min_year;
     const max = form.value.max_year;
@@ -150,11 +169,48 @@ const externalExactYear = computed(() => {
     return min && max && min === max ? Number(min) : null;
 });
 
+const versionLookupYear = computed(() => {
+    if (!yearRangeEnabled.value && form.value.min_year) {
+        return Number(form.value.min_year);
+    }
+
+    return externalExactYear.value;
+});
+
+const localVersionOptions = computed(() =>
+    form.value.model ? props.options.versions.filter((version) => version.model_id === form.value.model) : [],
+);
+
+const {
+    versions: loadedVersionOptions,
+    loading: versionsLoading,
+    error: versionsError,
+    load: fetchVersions,
+    scheduleLoad: scheduleVersionsLoad,
+    reset: resetVersions,
+} = useCarVersions({ debounceMs: 600 });
+
+const versionOptions = computed(() =>
+    versionLookupYear.value ? loadedVersionOptions.value : localVersionOptions.value,
+);
+
+const loadVersions = async (force = false) => {
+    if (!versionLookupYear.value || !form.value.model) return;
+
+    await fetchVersions({
+        brandId: selectedBrandId.value,
+        modelId: form.value.model,
+        year: versionLookupYear.value,
+        force,
+    });
+};
+
 const buildExternalSearchRequest = (): { criteria: ExternalSearchCriteria; query: string } | null => {
     const freeText = form.value.q.trim();
     const brandObj = props.options.brands.find((brand) => brand.slug === form.value.brand);
     const modelObj = props.options.models.find((model) => model.id === form.value.model);
-    const versionObj = props.options.versions.find((version) => version.id === form.value.version);
+    const versionObj = versionOptions.value.find((version) => version.id === form.value.version)
+        ?? props.options.versions.find((version) => version.id === form.value.version);
     const inferredYear = externalExactYear.value
         ?? (form.value.min_year ? Number(form.value.min_year) : null)
         ?? (form.value.max_year ? Number(form.value.max_year) : null);
@@ -196,15 +252,17 @@ const focusSearchBar = (notify = false) => {
     }
 };
 
-const runExternalSearch = async (refresh = false) => {
+const runExternalSearch = async (refresh = false, requestPayload?: { criteria: ExternalSearchCriteria; query: string }) => {
     if (externalSearch.loading.value) return;
 
-    const payload = buildExternalSearchRequest();
+    const payload = requestPayload ?? buildExternalSearchRequest();
 
     if (!payload) {
         focusSearchBar(true);
         return;
     }
+
+    externalFallbackPending.value = false;
 
     if (debounce) {
         clearTimeout(debounce);
@@ -224,6 +282,8 @@ const runExternalSearch = async (refresh = false) => {
 };
 
 const retryExternalSearch = () => {
+    externalFallbackPending.value = false;
+
     if (!lastExternalRequest.value) {
         void runExternalSearch(true);
         return;
@@ -237,10 +297,131 @@ const retryExternalSearch = () => {
 
 const clearExternalLiveSearch = () => {
     lastExternalRequest.value = null;
+    externalFallbackPending.value = false;
     externalSearch.clearResults();
+    forgetExternalReturn();
 };
 
-const openExternalCar = (car: ExternalCar) => externalSearch.openExternal(car);
+const clearExternalFallback = () => {
+    if (externalFallbackDebounce) {
+        clearTimeout(externalFallbackDebounce);
+        externalFallbackDebounce = null;
+    }
+};
+
+const scheduleExternalSearchIfEmpty = (total: number, requestVersion: number) => {
+    clearExternalFallback();
+    externalFallbackPending.value = false;
+
+    if (total > 0 || requestVersion !== catalogRequestVersion) return;
+
+    externalFallbackPending.value = true;
+
+    externalFallbackDebounce = setTimeout(() => {
+        externalFallbackDebounce = null;
+
+        if (requestVersion !== catalogRequestVersion) return;
+
+        if (externalSearch.loading.value) {
+            scheduleExternalSearchIfEmpty(total, requestVersion);
+
+            return;
+        }
+
+        const payload = buildExternalSearchRequest();
+
+        if (!payload) {
+            externalFallbackPending.value = false;
+
+            return;
+        }
+
+        void runExternalSearch(false, payload);
+    }, 0);
+};
+
+const EXTERNAL_RETURN_STORAGE_KEY = 'wecar:external-search:return';
+const EXTERNAL_RETURN_TTL_MS = 10 * 60 * 1000;
+
+type ExternalReturnMarker = {
+    savedAt: number;
+    path: string;
+    signature: string;
+    payload: { criteria: ExternalSearchCriteria; query: string };
+};
+
+const externalPayloadSignature = (payload: { criteria: ExternalSearchCriteria; query: string }): string =>
+    JSON.stringify({ query: payload.query, criteria: payload.criteria });
+
+const forgetExternalReturn = () => {
+    if (typeof window === 'undefined') return;
+
+    try {
+        window.sessionStorage.removeItem(EXTERNAL_RETURN_STORAGE_KEY);
+    } catch {
+        // Ignorar errores de almacenamiento.
+    }
+};
+
+const rememberExternalReturn = () => {
+    if (typeof window === 'undefined') return;
+
+    const payload = buildExternalSearchRequest();
+
+    if (!payload) return;
+
+    const marker: ExternalReturnMarker = {
+        savedAt: Date.now(),
+        path: window.location.pathname,
+        signature: externalPayloadSignature(payload),
+        payload,
+    };
+
+    try {
+        window.sessionStorage.setItem(EXTERNAL_RETURN_STORAGE_KEY, JSON.stringify(marker));
+    } catch {
+        // Ignorar si sessionStorage no está disponible.
+    }
+};
+
+const consumeExternalReturn = (): { criteria: ExternalSearchCriteria; query: string } | null => {
+    if (typeof window === 'undefined') return null;
+
+    try {
+        const raw = window.sessionStorage.getItem(EXTERNAL_RETURN_STORAGE_KEY);
+
+        if (!raw) return null;
+
+        const marker = JSON.parse(raw) as ExternalReturnMarker;
+        const currentPayload = buildExternalSearchRequest();
+
+        if (
+            !marker
+            || typeof marker.savedAt !== 'number'
+            || Date.now() - marker.savedAt > EXTERNAL_RETURN_TTL_MS
+            || marker.path !== window.location.pathname
+            || !currentPayload
+            || marker.signature !== externalPayloadSignature(currentPayload)
+        ) {
+            forgetExternalReturn();
+
+            return null;
+        }
+
+        forgetExternalReturn();
+
+        return marker.payload;
+    } catch {
+        forgetExternalReturn();
+
+        return null;
+    }
+};
+
+const openExternalCar = (car: ExternalCar) => {
+    rememberExternalReturn();
+    externalSearch.openExternal(car);
+};
 
 const liveExternalCars = computed<ExternalCar[]>(() => externalSearch.results.value);
 const liveExternalQuery = computed(() => lastExternalRequest.value?.query || externalSearch.lastQuery.value);
@@ -320,8 +501,11 @@ onMounted(async () => {
     await externalSearch.refreshStatus();
 
     const url = new URL(window.location.href);
+    const hasCatalogResults = props.cars.meta.total + (props.externalTotal ?? props.externalCars.length) > 0;
+    const hasExternalNavigation = url.searchParams.get('external') === '1';
+    const returnPayload = hasExternalNavigation ? null : consumeExternalReturn();
 
-    if (url.searchParams.get('external') === '1') {
+    if (hasExternalNavigation) {
         url.searchParams.delete('external');
         window.history.replaceState(window.history.state, '', url);
 
@@ -330,6 +514,12 @@ onMounted(async () => {
         } else {
             focusSearchBar(true);
         }
+    }
+
+    if (returnPayload) {
+        void runExternalSearch(true, returnPayload);
+    } else if (props.smartSearch && !hasExternalNavigation && !hasCatalogResults) {
+        void runExternalSearch();
     }
 
     if (props.smartSearch) {
@@ -345,10 +535,14 @@ const activeFiltersCount = computed(
 const filterLabel = (key: string, value: string): string => {
     if (key === 'brand') return props.options.brands.find((brand) => brand.slug === value)?.name ?? value;
     if (key === 'model') return props.options.models.find((model) => model.id === value)?.name ?? value;
-    if (key === 'version') return props.options.versions.find((version) => version.id === value)?.name ?? value;
+    if (key === 'version') {
+        return versionOptions.value.find((version) => version.id === value)?.name
+            ?? props.options.versions.find((version) => version.id === value)?.name
+            ?? value;
+    }
     if (key === 'min_price') return `Desde ${formatMxn(value)}`;
     if (key === 'max_price') return `Hasta ${formatMxn(value)}`;
-    if (key === 'min_year') return `Año desde ${value}`;
+    if (key === 'min_year') return yearRangeEnabled.value ? `Año desde ${value}` : `Año: ${value}`;
     if (key === 'max_year') return `Año hasta ${value}`;
     if (key === 'min_km') return `Km desde ${Number(value).toLocaleString('es-MX')}`;
     if (key === 'max_km') return `Km hasta ${Number(value).toLocaleString('es-MX')}`;
@@ -393,8 +587,13 @@ const paginationBasePath = computed(() => props.pagination?.base_path ?? '/compr
 const storedExternalTotal = computed(() => Math.max(props.externalTotal ?? props.externalCars.length, cachedExternalCars.value.length));
 const combinedResultsTotal = computed(() => props.cars.meta.total + storedExternalTotal.value);
 
-const apply = (immediate = false, onSuccess?: (total: number) => void) => {
+const apply = (immediate = false, allowExternalFallback = false) => {
     if (debounce) clearTimeout(debounce);
+    clearExternalFallback();
+    externalFallbackPending.value = false;
+
+    const requestVersion = ++catalogRequestVersion;
+
     debounce = setTimeout(
         () => {
             normalizeRanges();
@@ -404,6 +603,15 @@ const apply = (immediate = false, onSuccess?: (total: number) => void) => {
             Object.entries(form.value).forEach(([key, value]) => {
                 if (value) params[key] = String(value);
             });
+
+            if (!yearRangeEnabled.value) {
+                if (form.value.min_year) {
+                    params.max_year = form.value.min_year;
+                } else {
+                    delete params.max_year;
+                }
+            }
+
             router.get('/comprar', params, {
                 preserveState: true,
                 preserveScroll: true,
@@ -418,7 +626,9 @@ const apply = (immediate = false, onSuccess?: (total: number) => void) => {
                     };
                     const localTotal = pageProps.cars?.meta?.total ?? 0;
                     const externalCount = pageProps.externalTotal ?? pageProps.externalCars?.length ?? 0;
-                    onSuccess?.(localTotal + externalCount);
+                    if (allowExternalFallback) {
+                        scheduleExternalSearchIfEmpty(localTotal + externalCount, requestVersion);
+                    }
                 },
             });
         },
@@ -428,12 +638,16 @@ const apply = (immediate = false, onSuccess?: (total: number) => void) => {
 
 watch(() => form.value.q, () => {
     if (suspendWatchers.value) return;
+    externalFallbackPending.value = false;
+    pendingSearch.value = true;
     apply();
 });
 watch(
-    () => [form.value.brand, form.value.model, form.value.version, form.value.city, form.value.body, form.value.transmission, form.value.fuel, form.value.color, form.value.min_price, form.value.max_price, form.value.min_year, form.value.max_year, form.value.min_km, form.value.max_km, form.value.sort],
+    () => [form.value.brand, form.value.model, form.value.version, form.value.city, form.value.body, form.value.transmission, form.value.fuel, form.value.color, form.value.min_price, form.value.max_price, form.value.min_year, form.value.max_year, yearRangeEnabled.value, form.value.min_km, form.value.max_km, form.value.sort],
     () => {
         if (suspendWatchers.value) return;
+        externalFallbackPending.value = false;
+        pendingSearch.value = true;
         apply(true);
     },
 );
@@ -460,9 +674,39 @@ watch(
     },
 );
 
+watch(
+    () => [form.value.brand, form.value.model, form.value.min_year, form.value.max_year, yearRangeEnabled.value],
+    () => {
+        resetVersions();
+
+        if (versionLookupYear.value) {
+            scheduleVersionsLoad({
+                brandId: selectedBrandId.value,
+                modelId: form.value.model,
+                year: versionLookupYear.value,
+            });
+        }
+    },
+    { immediate: true },
+);
+
+watch(loadedVersionOptions, (versions) => {
+    if (versionLookupYear.value && form.value.version && !versions.some((version) => version.id === form.value.version)) {
+        form.value.version = '';
+    }
+});
+
 
 const applySmartSearch = async () => {
-    if (!form.value.q.trim() || aiLoading.value) return;
+    if (!hasSearchCriteria.value || aiLoading.value) return;
+
+    pendingSearch.value = false;
+
+    if (!form.value.q.trim()) {
+        apply(true, true);
+
+        return;
+    }
 
     aiLoading.value = true;
     suspendWatchers.value = true;
@@ -481,22 +725,16 @@ const applySmartSearch = async () => {
         }
 
         form.value.q = filters.q ?? '';
+        yearRangeEnabled.value = Boolean(filters.min_year && filters.max_year && filters.min_year !== filters.max_year);
+
+        if (!yearRangeEnabled.value && filters.min_year === filters.max_year) {
+            form.value.max_year = '';
+        }
 
         await nextTick();
         suspendWatchers.value = false;
-        smartFallback.value = true;
 
-        apply(true, (total) => {
-            if (total === 0 && smartFallback.value) {
-                smartFallback.value = false;
-                toast.info('No encontramos coincidencias guardadas. Buscando en vivo en otras plataformas…');
-                void runExternalSearch();
-
-                return;
-            }
-
-            smartFallback.value = false;
-        });
+        apply(true, true);
     } finally {
         aiLoading.value = false;
         suspendWatchers.value = false;
@@ -506,7 +744,10 @@ const applySmartSearch = async () => {
 
 const clear = () => {
     lastExternalRequest.value = null;
+    externalFallbackPending.value = false;
+    pendingSearch.value = false;
     externalSearch.clearResults();
+    yearRangeEnabled.value = false;
     form.value = { q: '', brand: '', model: '', version: '', city: '', body: '', transmission: '', fuel: '', color: '', min_price: '', max_price: '', min_year: '', max_year: '', min_km: '', max_km: '', sort: 'recent' };
     showFilters.value = false;
 };
@@ -595,12 +836,31 @@ const clear = () => {
                                 :class="openGroups.version ? 'rotate-180' : ''" />
                         </button>
                         <div v-show="openGroups.version" class="mt-2">
-                            <select v-model="form.version" :disabled="!form.model"
+                            <select v-model="form.version" :disabled="!form.model || versionsLoading || versionOptions.length === 0"
                                 class="h-10 w-full rounded-lg border border-input bg-background px-2 text-sm disabled:opacity-50">
-                                <option value="">{{ form.model ? 'Todas' : 'Elige un modelo primero' }}</option>
+                                <option value="">
+                                    {{ !form.model
+                                        ? 'Elige un modelo primero'
+                                        : versionsLoading
+                                        ? 'Cargando versiones…'
+                                        : versionOptions.length
+                                        ? 'Todas'
+                                        : versionLookupYear
+                                        ? 'Sin versiones para este año'
+                                        : 'Sin versiones disponibles' }}
+                                </option>
                                 <option v-for="version in versionOptions" :key="version.id" :value="version.id">{{
                                     version.name }}</option>
                             </select>
+                            <p v-if="versionsError" class="mt-1 text-[11px] font-semibold text-destructive">{{ versionsError }}</p>
+                            <button
+                                v-if="form.model && versionLookupYear && !versionsLoading && versionOptions.length === 0"
+                                type="button"
+                                class="mt-1 text-[11px] font-bold text-primary hover:underline"
+                                @click="loadVersions(true)"
+                            >
+                                Reintentar
+                            </button>
                         </div>
                     </div>
 
@@ -736,20 +996,26 @@ const clear = () => {
                             <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform"
                                 :class="openGroups.year ? 'rotate-180' : ''" />
                         </button>
-                        <div v-show="openGroups.year" class="mt-2 flex items-center gap-2">
-                            <select v-model="form.min_year"
-                                class="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-sm">
-                                <option value="">Desde</option>
-                                <option v-for="year in vehicleYears" :key="`min-${year}`" :value="String(year)">{{ year
-                                    }}</option>
-                            </select>
-                            <span class="text-muted-foreground">–</span>
-                            <select v-model="form.max_year"
-                                class="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-sm">
-                                <option value="">Hasta</option>
-                                <option v-for="year in vehicleYears" :key="`max-${year}`" :value="String(year)">{{ year
-                                    }}</option>
-                            </select>
+                        <div v-show="openGroups.year" class="mt-2 space-y-2">
+                            <div class="flex items-center gap-2">
+                                <select v-model="form.min_year"
+                                    class="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-sm">
+                                    <option value="">Año</option>
+                                    <option v-for="year in vehicleYears" :key="`min-${year}`" :value="String(year)">{{ year
+                                        }}</option>
+                                </select>
+                                <span class="text-muted-foreground">–</span>
+                                <select v-model="form.max_year" :disabled="!yearRangeEnabled"
+                                    class="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-sm disabled:cursor-not-allowed disabled:opacity-50">
+                                    <option value="">Hasta</option>
+                                    <option v-for="year in vehicleYears" :key="`max-${year}`" :value="String(year)">{{ year
+                                        }}</option>
+                                </select>
+                            </div>
+                            <label class="flex min-h-11 items-center gap-2 text-xs font-semibold text-muted-foreground">
+                                <input v-model="yearRangeEnabled" type="checkbox" class="h-4 w-4 cursor-pointer accent-primary" @change="handleYearRangeToggle" />
+                                <span>Habilitar rango de años</span>
+                            </label>
                         </div>
                     </div>
 
@@ -775,7 +1041,7 @@ const clear = () => {
                     </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5">
-                    <Button type="submit" variant="hero" size="pill" :disabled="aiLoading || !form.q.trim()"
+                    <Button type="submit" variant="hero" size="pill" :disabled="aiLoading || !hasSearchCriteria"
                         class="h-9 shrink-0 gap-1 px-2.5 text-[10px] sm:h-9 sm:gap-1 sm:px-3 sm:text-[11px]">
                         <LoaderCircle v-if="aiLoading" class="h-3.5 w-3.5 animate-spin" />
                         {{ aiLoading ? 'Buscando…' : 'Buscar' }}
@@ -826,7 +1092,7 @@ const clear = () => {
                         <template v-else>autos encontrados</template>
                         en otras plataformas
                     </template>
-                    <template v-else>
+                    <template v-else-if="!pendingSearch && !externalFallbackPending && !externalSearch.loading.value">
                         Sin resultados en el catálogo
                     </template>
                 </p>
@@ -858,19 +1124,8 @@ const clear = () => {
 
             <div ref="catalogGridRef" class="space-y-5">
                 <div v-if="externalSearch.loading.value"
-                    class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-accent/40 px-4 py-4">
-                    <div class="flex items-center gap-3">
-                        <LoaderCircle class="h-5 w-5 shrink-0 animate-spin text-primary" />
-                        <div>
-                            <p class="text-xs font-bold uppercase tracking-wider text-primary">
-                                Buscando “{{ liveExternalQuery }}” en otras plataformas…
-                            </p>
-                            <p class="mt-0.5 text-xs text-muted-foreground sm:text-sm">
-                                Consultando Mercado Libre Autos, Facebook Marketplace, Seminuevos.com, Autocosmos y
-                                Kavak.
-                            </p>
-                        </div>
-                    </div>
+                    class="rounded-2xl border border-primary/20 bg-accent/40 px-4 py-2">
+                    <ExternalSearchAnimation :platforms="externalSearch.status.value?.platforms ?? []" />
                 </div>
 
                 <div v-else-if="externalSearch.error.value"
@@ -913,23 +1168,6 @@ const clear = () => {
                     </div>
                 </div>
 
-                <div v-else-if="lastExternalRequest && !externalSearch.loading.value"
-                    class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-muted/40 px-4 py-3">
-                    <p class="text-xs text-muted-foreground sm:text-sm">
-                        No encontramos anuncios externos nuevos para “{{ liveExternalQuery }}”. Prueba con otra búsqueda
-                        en la barra
-                        superior.
-                    </p>
-                    <div class="flex items-center gap-2">
-                        <Button variant="outline" size="sm" class="rounded-full" @click="retryExternalSearch">
-                            Reintentar
-                        </Button>
-                        <Button variant="ghost" size="sm" class="rounded-full" @click="clearExternalLiveSearch">
-                            Cerrar
-                        </Button>
-                    </div>
-                </div>
-
                 <div v-if="unifiedCatalogItems.length"
                     class="grid gap-5 transition-opacity sm:grid-cols-2 lg:grid-cols-3"
                     :class="filtering ? 'pointer-events-none opacity-50' : ''">
@@ -939,7 +1177,7 @@ const clear = () => {
                     </template>
                 </div>
 
-                <div v-else
+                <div v-else-if="!pendingSearch && !externalFallbackPending && !externalSearch.loading.value && !externalSearch.error.value"
                     class="grid place-items-center rounded-3xl border border-dashed border-border bg-card py-20 text-center">
                     <X class="h-10 w-10 text-muted-foreground" />
                     <h2 class="mt-4 text-lg font-bold text-secondary">Sin resultados</h2>
