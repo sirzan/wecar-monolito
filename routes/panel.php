@@ -17,12 +17,12 @@ use Illuminate\Support\Facades\Route;
 Route::get('/invitaciones/{token}', [InvitationController::class, 'accept'])
     ->name('invitations.accept');
 
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::middleware(['auth'])->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::get('/publicaciones', [PublicationController::class, 'index'])->name('publications');
     Route::get('/publicaciones/{car:id}/editar', [PublicationController::class, 'edit'])->name('publications.edit');
-    Route::patch('/publicaciones/{car:id}', [VendeController::class, 'update'])->name('publications.update');
+    Route::patch('/publicaciones/{car:id}', [VendeController::class, 'update'])->middleware('trade.verified')->name('publications.update');
     Route::patch('/publicaciones/{car:id}/status', [PublicationController::class, 'updateStatus'])->name('publications.status');
     Route::delete('/publicaciones/{car:id}', [PublicationController::class, 'destroy'])->name('publications.destroy');
 

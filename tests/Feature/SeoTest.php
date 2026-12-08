@@ -31,6 +31,7 @@ function seoCar(string $slug = 'toyota-corolla-2022-seo', string $status = 'en_v
         'km' => 45000,
         'price' => 300000,
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'body' => 'Sedán',
         'description' => 'Auto para pruebas SEO.',
         'image' => '/storage/cars/seo.jpg',

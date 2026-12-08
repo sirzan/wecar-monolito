@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
+import { Trash2 } from '@lucide/vue';
 import AdminLayout from '@/layouts/AdminLayout.vue';
 import Pagination from '@/components/site/Pagination.vue';
 import Button from '@/components/ui/Button.vue';
@@ -15,6 +16,7 @@ interface AdminUser {
     phone: string | null;
     is_active: boolean;
     roles: string[];
+    has_active_membership: boolean;
     created_at: string | null;
 }
 
@@ -50,6 +52,31 @@ const toggleRole = (userId: string, roleName: string) => {
 
 const save = (user: AdminUser) => {
     router.patch(`/admin/usuarios/${user.id}`, state[user.id], { preserveScroll: true });
+};
+
+const userToDelete = ref<AdminUser | null>(null);
+const membershipConfirmed = ref(false);
+const deleting = ref(false);
+
+const askDelete = (user: AdminUser) => {
+    if (!canManage.value) return;
+    userToDelete.value = user;
+    membershipConfirmed.value = false;
+};
+
+const confirmDelete = () => {
+    if (!userToDelete.value) return;
+    if (userToDelete.value.has_active_membership && !membershipConfirmed.value) return;
+
+    deleting.value = true;
+    router.delete(`/admin/usuarios/${userToDelete.value.id}`, {
+        data: { confirm_membership: userToDelete.value.has_active_membership },
+        preserveScroll: true,
+        onFinish: () => {
+            deleting.value = false;
+            userToDelete.value = null;
+        },
+    });
 };
 </script>
 
@@ -109,7 +136,12 @@ const save = (user: AdminUser) => {
                             {{ user.created_at ? new Date(user.created_at).toLocaleDateString('es-MX') : '—' }}
                         </td>
                         <td class="p-4 text-right">
-                            <Button v-if="canManage && user.id !== page.props.auth.user.id" size="sm" @click="save(user)">Guardar</Button>
+                            <div v-if="canManage && user.id !== page.props.auth.user.id" class="flex justify-end gap-2">
+                                <Button size="sm" @click="save(user)">Guardar</Button>
+                                <Button size="sm" variant="outline" class="text-destructive" aria-label="Eliminar usuario" @click="askDelete(user)">
+                                    <Trash2 class="h-4 w-4" />
+                                </Button>
+                            </div>
                         </td>
                     </tr>
                     <tr v-if="!users.data.length">
@@ -120,5 +152,40 @@ const save = (user: AdminUser) => {
         </div>
 
         <Pagination :current-page="users.current_page" :last-page="users.last_page" base-path="/admin/usuarios" :base-query="filters" />
+
+
+        <div
+            v-if="userToDelete"
+            class="fixed inset-0 z-50 grid place-items-center bg-secondary/60 p-4 backdrop-blur-sm"
+            @click.self="userToDelete = null"
+        >
+            <div class="w-full max-w-md rounded-3xl border border-border bg-card p-6 shadow-elegant">
+                <h2 class="text-lg font-black text-secondary">Eliminar usuario</h2>
+                <p class="mt-2 text-sm text-muted-foreground">
+                    Se eliminará <strong class="text-secondary">{{ userToDelete.name }}</strong>
+                    ({{ userToDelete.email }}) junto con sus autos publicados. Esta acción no se puede deshacer.
+                </p>
+
+                <div v-if="userToDelete.has_active_membership" class="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900">
+                    <p class="font-bold">Este usuario tiene una membresía activa.</p>
+                    <p class="mt-1">Al eliminarlo, la membresía y sus beneficios se cancelarán de inmediato.</p>
+                    <label class="mt-3 flex items-start gap-2 font-semibold">
+                        <input v-model="membershipConfirmed" type="checkbox" class="mt-0.5 h-4 w-4 rounded border-amber-400" />
+                        Confirmo que deseo eliminar al usuario aunque tenga una membresía activa.
+                    </label>
+                </div>
+
+                <div class="mt-6 flex justify-end gap-2">
+                    <Button variant="outline" @click="userToDelete = null">Cancelar</Button>
+                    <Button
+                        variant="destructive"
+                        :disabled="deleting || (userToDelete.has_active_membership && !membershipConfirmed)"
+                        @click="confirmDelete"
+                    >
+                        {{ deleting ? 'Eliminando…' : 'Eliminar usuario' }}
+                    </Button>
+                </div>
+            </div>
+        </div>
     </div>
 </template>

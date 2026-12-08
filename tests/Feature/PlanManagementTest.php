@@ -63,6 +63,7 @@ function planCar(User $owner, array $overrides = []): Car
         'km' => 10000,
         'price' => 300000,
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'description' => 'Auto de prueba para planes.',
         'plan' => 'plan_test',
         'is_published' => true,
@@ -92,6 +93,7 @@ function publishPayload(Plan $plan): array
         'price' => 350000,
         'description' => 'Auto en perfectas condiciones con servicio al día.',
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'plan_key' => $plan->key_name,
         'images' => [UploadedFile::fake()->image('carro.jpg')],
     ];

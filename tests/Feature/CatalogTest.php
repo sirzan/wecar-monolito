@@ -33,6 +33,7 @@ function makeCar(): Car
         'km' => 45000,
         'price' => 320000,
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'description' => 'Toyota Corolla 2022 en excelente estado.',
         'is_published' => true,
         'published_at' => now(),
@@ -161,6 +162,7 @@ it('publishes a car with images for a verified user', function () {
         'body' => 'Sedán',
         'color' => 'Blanco',
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'plan_key' => 'basico',
         'images' => [UploadedFile::fake()->image('carro.jpg')],
     ]);
@@ -201,6 +203,7 @@ it('filters the catalog by model, version and color', function () {
             'km' => 40000,
             'price' => 300000,
             'city' => 'Monterrey, NL',
+            'contact_whatsapp' => '8112345678',
             'description' => 'Auto de prueba en excelente estado.',
             'body' => 'Sedán',
             'color' => $color,

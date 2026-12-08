@@ -37,6 +37,7 @@ import Input from '@/components/ui/Input.vue';
 import Label from '@/components/ui/Label.vue';
 import FormErrorSummary from '@/components/ui/FormErrorSummary.vue';
 import MoneyInput from '@/components/ui/MoneyInput.vue';
+import PhoneInput from '@/components/ui/PhoneInput.vue';
 import { paymentMethodIcon, type PaymentMethodKey, type PaymentMethodOption } from '@/lib/paymentMethods';
 import {
     bodyTypes,
@@ -61,6 +62,7 @@ const props = defineProps<{
     agencyPlan?: { name: string; ends_at: string | null; max_cars: number; used_cars: number; active: boolean } | null;
     adminMode?: boolean;
     editMode?: boolean;
+    defaultWhatsapp?: string | null;
     car?: {
         id: string;
         brand_id: string | null;
@@ -81,6 +83,7 @@ const props = defineProps<{
         insurance_status: string | null;
         city: string | null;
         state: string | null;
+        contact_whatsapp: string | null;
         accepts_trade: boolean;
         trade_preference: string | null;
         vin: string | null;
@@ -128,6 +131,7 @@ const form = useForm({
     insurance_status: props.car?.insurance_status ?? '',
     city: props.car?.city ?? 'Monterrey, NL',
     state: props.car?.state ?? 'Nuevo León',
+    contact_whatsapp: props.car?.contact_whatsapp ?? props.defaultWhatsapp ?? '',
     accepts_trade: props.car?.accepts_trade ?? false,
     trade_preference: props.car?.trade_preference ?? '',
     vin: props.car?.vin ?? '',
@@ -392,6 +396,9 @@ const validateStep = (target: number): boolean => {
             errors.price = 'El precio debe ser de al menos $1,000 MXN.';
         }
         if (!form.city.trim()) errors.city = 'Ingresa la ciudad donde está el auto.';
+        if (!/^\d{10,15}$/.test(form.contact_whatsapp.replace(/\D/g, ''))) {
+            errors.contact_whatsapp = 'Ingresa un WhatsApp válido de 10 a 15 dígitos.';
+        }
     }
 
     if (target === 3 && existingImages.value.length + form.images.length === 0) {
@@ -949,6 +956,13 @@ const goBack = () => {
                         <div>
                             <Label class="text-xs font-bold text-secondary">Estado</Label>
                             <Input v-model="form.state" placeholder="Ej. Nuevo León" :class="fieldClass" />
+                        </div>
+
+                        <div class="sm:col-span-2">
+                            <Label class="text-xs font-bold text-secondary">WhatsApp de contacto *</Label>
+                            <PhoneInput v-model="form.contact_whatsapp" data-field="contact_whatsapp" placeholder="81 1234 5678" :class="fieldStateClass('contact_whatsapp')" />
+                            <p class="mt-1 text-[11px] text-muted-foreground">Los compradores interesados podrán contactarte directamente por WhatsApp.</p>
+                            <p v-if="errorFor('contact_whatsapp')" class="mt-1 text-xs font-medium text-destructive">{{ errorFor('contact_whatsapp') }}</p>
                         </div>
                     </div>
 

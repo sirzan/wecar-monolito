@@ -37,6 +37,7 @@ Route::middleware(['auth', 'verified', 'role:superadmin|manager|viewer', 'admin.
 
     Route::get('/usuarios', [UserController::class, 'index'])->name('users');
     Route::patch('/usuarios/{user}', [UserController::class, 'update'])->name('users.update');
+    Route::delete('/usuarios/{user}', [UserController::class, 'destroy'])->name('users.destroy');
 
     Route::get('/agencias', [AgencyController::class, 'index'])->name('agencies');
     Route::patch('/agencias/{agency:id}', [AgencyController::class, 'update'])->name('agencies.update');

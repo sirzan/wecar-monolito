@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureAdminCanWrite;
+use App\Http\Middleware\EnsureTradeVerification;
 use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -47,6 +48,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
             'admin.write' => EnsureAdminCanWrite::class,
+            'trade.verified' => EnsureTradeVerification::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -54,6 +54,7 @@ function panelCar(User $owner, ?Agency $agency, string $slug, int $price = 25000
         'km' => 45000,
         'price' => $price,
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'description' => 'Auto de prueba para el panel.',
         'is_published' => true,
         'published_at' => now(),
@@ -204,6 +205,7 @@ it('creates an agency for a user without one', function () {
         ->post('/panel/agencia/crear', [
             'name' => 'Agencia Nueva',
             'city' => 'Monterrey',
+            'contact_whatsapp' => '8112345678',
             'state' => 'Nuevo León',
         ])
         ->assertRedirect();

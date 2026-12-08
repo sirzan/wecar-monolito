@@ -25,6 +25,7 @@ import PhoneInput from '@/components/ui/PhoneInput.vue';
 import ZipCodeFields from '@/components/forms/ZipCodeFields.vue';
 import { vehicleYears } from '@/lib/carCatalog';
 import { formatMxn } from '@/lib/currency';
+import { toast } from 'vue-sonner';
 import { cn } from '@/lib/utils';
 
 interface Brand {
@@ -666,8 +667,93 @@ const goToDocuments = () => {
     step.value = 5;
 };
 
-const printQuote = () => {
-    window.print();
+const quoteDownloading = ref(false);
+
+const downloadQuote = async () => {
+    if (!selectedOffer.value) {
+        toast.error('Selecciona una financiera para generar la cotización.');
+        return;
+    }
+
+    quoteDownloading.value = true;
+
+    try {
+        const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+        const address = [
+            application.calle,
+            application.colonia,
+            application.cp,
+            application.alcaldia,
+            application.ciudad,
+        ].filter(Boolean).join(', ');
+
+        const response = await fetch('/credito/cotizacion/pdf', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/pdf',
+                'X-CSRF-TOKEN': token,
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            body: JSON.stringify({
+                financiera: selectedOffer.value.nombre,
+                price: price.value,
+                down_payment: downPaymentAmount.value,
+                down_payment_percent: basics.downPayment,
+                term_months: selectedOffer.value.plazoEfectivo ?? basics.term,
+                monthly_payment: selectedOffer.value.mensualidad ?? monthlyEstimate.value,
+                rate: selectedOffer.value.tasaEstimadaAnual ?? summaryRate.value,
+                cat: selectedOffer.value.cat ?? null,
+                service_fee: selectedOffer.value.cargoServicio ?? null,
+                total_to_pay: selectedOffer.value.total ?? null,
+                profile: {
+                    ingreso_mensual: profile.income,
+                    antiguedad: profile.tenure,
+                    bureau: profile.bureau,
+                },
+                car: {
+                    brand: profile.brand,
+                    model: profile.model,
+                    version: profile.version,
+                    year: profile.year,
+                },
+                applicant: {
+                    full_name: application.full_name,
+                    email: application.email,
+                    phone: application.phone || basics.phone,
+                    rfc: application.rfc,
+                    curp: application.curp,
+                    address,
+                    empresa: application.empresa,
+                    ingreso_mensual: application.ingreso_mensual || profile.income,
+                    banco: application.banco,
+                },
+                documents: {
+                    ine: Boolean(documents.ine.saved),
+                    domicilio: Boolean(documents.domicilio.saved),
+                    estado_cuenta: Boolean(documents.estado_cuenta.saved),
+                },
+            }),
+        });
+
+        if (!response.ok) {
+            throw new Error('No pudimos generar la cotización.');
+        }
+
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'cotizacion-financiamiento.pdf';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    } catch {
+        toast.error('No pudimos generar la cotización. Intenta de nuevo.');
+    } finally {
+        quoteDownloading.value = false;
+    }
 };
 
 const submit = async () => {
@@ -874,8 +960,10 @@ const submit = async () => {
                                 <span class="text-secondary-foreground/65">Mensualidad estimada <strong class="ml-1 text-base text-white">{{ formatPrice(monthlyEstimate) }}</strong></span>
                                 <span class="text-secondary-foreground/65">Monto a financiar <strong class="ml-1 text-white">{{ formatPrice(financedAmount) }}</strong></span>
                                 <span class="text-secondary-foreground/65">Tasa desde <strong class="ml-1 text-white">{{ summaryRate }}%</strong></span>
-                                <button type="button" class="ml-auto inline-flex items-center gap-1.5 rounded-full border border-white/25 px-3 py-1.5 font-bold text-white transition hover:bg-white/10" @click="printQuote">
-                                    <FileText class="h-3.5 w-3.5" /> Descargar cotización
+                                <button type="button" class="ml-auto inline-flex items-center gap-1.5 rounded-full border border-white/25 px-3 py-1.5 font-bold text-white transition hover:bg-white/10 disabled:opacity-60" :disabled="quoteDownloading" @click="downloadQuote">
+                                    <Loader2 v-if="quoteDownloading" class="h-3.5 w-3.5 animate-spin" />
+                                    <FileText v-else class="h-3.5 w-3.5" />
+                                    {{ quoteDownloading ? 'Generando…' : 'Descargar cotización' }}
                                 </button>
                             </div>
                         </div>

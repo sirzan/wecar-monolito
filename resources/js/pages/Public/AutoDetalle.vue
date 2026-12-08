@@ -48,6 +48,7 @@ import CarCard, { type CarCardData } from '@/components/site/CarCard.vue';
 import Button from '@/components/ui/Button.vue';
 import FinanciarAutoDialog from '@/components/credito/FinanciarAutoDialog.vue';
 import { useFavoritesStore } from '@/stores/favorites';
+import { useCompareStore } from '@/stores/compare';
 import { CAR_DETAIL_ANNUAL_RATE, estimatedMonthlyFromPrice, monthlyPayment, serviceFee } from '@/lib/creditCalculator';
 
 defineOptions({ layout: PublicLayout });
@@ -83,6 +84,7 @@ const props = defineProps<{
         status: string | null;
         status_label: string | null;
         owner_name: string | null;
+        whatsapp?: string | null;
         agency: { id: string; slug: string; name: string; logo: string | null; city: string | null; phone: string | null; whatsapp: string | null } | null;
         published_at: string | null;
         url: string;
@@ -95,6 +97,17 @@ const props = defineProps<{
 }>();
 
 const isExternal = computed(() => Boolean(props.external));
+const compare = useCompareStore();
+const compared = computed(() => compare.has(props.car.id));
+const toggleCompare = () => {
+    compare.toggle({
+        id: props.car.id,
+        title: props.car.title,
+        image: props.car.image,
+        brand: props.car.brand,
+        model: props.car.model,
+    });
+};
 
 const images = computed(() => (props.car.gallery.length ? props.car.gallery : props.car.image ? [props.car.image] : []));
 const active = ref(0);
@@ -212,10 +225,15 @@ const shareCar = () => {
 };
 
 const whatsappUrl = computed(() => {
+    const digits = (props.car.whatsapp ?? '').replace(/\D/g, '');
+
+    if (!digits) return null;
+
+    const phone = digits.length === 10 ? `52${digits}` : digits;
     const text = isExternal.value && props.external
         ? `Hola, vi este auto externo "${props.car.title}" publicado en ${props.external.sourceName} y quiero más información. Anuncio: ${props.external.sourceUrl}`
         : `Hola, me interesa el auto ${props.car.title} con precio de ${formatPrice(props.car.price)} que vi en WeCar: ${props.seo.canonical}`;
-    const phone = props.car.agency?.whatsapp || '528180131279';
+
     return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 });
 
@@ -589,17 +607,18 @@ const jsonLd = computed(() => [
                             <Banknote class="h-5 w-5" /> Solicitar financiamiento
                         </Button>
 
-                        <div class="grid grid-cols-2 gap-2.5">
+                        <div class="grid gap-2.5" :class="isExternal || !whatsappUrl ? 'grid-cols-1' : 'grid-cols-2'">
                             <Button
-                                as="a"
-                                href="/comparar"
+                                v-if="!isExternal"
                                 variant="outline"
                                 class="gap-1.5 rounded-full border-border text-xs font-bold"
+                                @click="toggleCompare"
                             >
-                                <Scale class="h-4 w-4" /> Comparar
+                                <Scale class="h-4 w-4" /> {{ compared ? 'Quitar del comparador' : 'Comparar' }}
                             </Button>
 
                             <a
+                                v-if="!isExternal && whatsappUrl"
                                 :href="whatsappUrl"
                                 target="_blank"
                                 rel="noopener noreferrer"
@@ -715,8 +734,8 @@ const jsonLd = computed(() => [
                 <Link href="/comprar" class="text-xs font-bold text-primary hover:underline">Ver todos &gt;</Link>
             </div>
 
-            <div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                <CarCard v-for="sim in similar.slice(0, 4)" :key="sim.id" :car="sim" />
+            <div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                <CarCard v-for="sim in similar.slice(0, 6)" :key="sim.id" :car="sim" />
             </div>
         </section>
 
@@ -750,6 +769,7 @@ const jsonLd = computed(() => [
                 </div>
                 <div class="flex items-center gap-2">
                     <a
+                        v-if="!isExternal && whatsappUrl"
                         :href="whatsappUrl"
                         target="_blank"
                         rel="noopener noreferrer"

@@ -44,6 +44,9 @@ class HandleInertiaRequests extends Middleware
                     'avatar_url' => $this->existingAvatarUrl($user),
                     'didit_status' => $user->profile?->didit_status,
                     'email_verified_at' => $user->email_verified_at?->toIso8601String(),
+                    'email_verification_grace_ends_at' => $user->email_verified_at === null
+                        ? $user->created_at?->copy()->addDays(7)?->toIso8601String()
+                        : null,
                     'roles' => $user->getRoleNames(),
                     'permissions' => $user->getAllPermissions()->pluck('name'),
                     'two_factor_enabled' => ! is_null($user->two_factor_confirmed_at),

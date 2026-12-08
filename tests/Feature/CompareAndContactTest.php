@@ -29,6 +29,7 @@ function createCarForComparison(string $slug, int $price): Car
         'km' => 45000,
         'price' => $price,
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'description' => 'Auto de prueba en excelente estado.',
         'is_published' => true,
         'published_at' => now(),

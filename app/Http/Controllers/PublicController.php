@@ -37,7 +37,7 @@ class PublicController extends Controller
     {
         $featured = Car::query()
             ->published()
-            ->with(['brand', 'model', 'version', 'status', 'agency'])
+            ->with(['brand', 'model', 'version', 'status', 'agency', 'owner.profile'])
             ->orderByDesc('featured')
             ->orderByDesc('published_at')
             ->limit(8)
@@ -142,7 +142,7 @@ class PublicController extends Controller
     {
         $query = Car::query()
             ->published()
-            ->with(['brand', 'model', 'version', 'status', 'agency']);
+            ->with(['brand', 'model', 'version', 'status', 'agency', 'owner.profile']);
 
         $query->when($filters['q'] ?? null, function (Builder $query, string $q) {
             $term = '%'.trim($q).'%';
@@ -267,7 +267,7 @@ class PublicController extends Controller
     {
         $model = Car::query()
             ->published()
-            ->with(['brand', 'model', 'version', 'status', 'agency', 'owner'])
+            ->with(['brand', 'model', 'version', 'status', 'agency', 'owner.profile', 'owner'])
             ->where('slug', $car)
             ->first()
             ?? Car::query()->published()->whereKey($car)->first();
@@ -280,15 +280,29 @@ class PublicController extends Controller
 
         $similar = Car::query()
             ->published()
-            ->with(['brand', 'model', 'version', 'status', 'agency'])
+            ->with(['brand', 'model', 'version', 'status', 'agency', 'owner.profile'])
             ->where('id', '!=', $model->getKey())
             ->where(function (Builder $query) use ($model) {
                 $query->where('brand_id', $model->brand_id)
                     ->orWhere('body', $model->body);
             })
             ->orderByDesc('featured')
-            ->limit(4)
+            ->orderByDesc('published_at')
+            ->limit(6)
             ->get();
+
+        if ($similar->count() < 6) {
+            $fallback = Car::query()
+                ->published()
+                ->with(['brand', 'model', 'version', 'status', 'agency', 'owner.profile'])
+                ->whereNotIn('id', [$model->getKey(), ...$similar->pluck('id')->all()])
+                ->orderByDesc('featured')
+                ->orderByDesc('published_at')
+                ->limit(6 - $similar->count())
+                ->get();
+
+            $similar = $similar->concat($fallback)->values();
+        }
 
         $priceReference = $model->model
             ? $priceSuggestions->comparables(
@@ -373,7 +387,7 @@ class PublicController extends Controller
 
         $cars = Car::query()
             ->published()
-            ->with(['brand', 'model', 'version', 'status', 'agency'])
+            ->with(['brand', 'model', 'version', 'status', 'agency', 'owner.profile'])
             ->whereIn('id', $internalIds)
             ->get()
             ->sortBy(fn (Car $car) => $ids->search($car->getKey()))
@@ -448,6 +462,7 @@ class PublicController extends Controller
             'plans' => $plans,
             'activePlan' => $activePlan,
             'agencyPlan' => $agencyPlanData,
+            'defaultWhatsapp' => $user ? ($user->profile?->phone ?? $user->phone) : null,
             'filters' => [
                 'bodies' => ['Sedán', 'SUV', 'Hatchback', 'Pickup', 'Coupé', 'Van'],
                 'transmissions' => ['Automática', 'Manual', 'CVT'],
@@ -579,7 +594,7 @@ class PublicController extends Controller
 
         $cars = Car::query()
             ->published()
-            ->with(['brand', 'model', 'version', 'status'])
+            ->with(['brand', 'model', 'version', 'status', 'agency', 'owner.profile'])
             ->where('agency_id', $agency->getKey())
             ->orderByDesc('published_at')
             ->paginate(24);

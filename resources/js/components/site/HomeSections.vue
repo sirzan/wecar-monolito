@@ -175,11 +175,11 @@ const carouselBenefits = computed(() => [...beneficios, ...beneficios]);
 const carouselPlans = computed(() => [...props.plans, ...props.plans]);
 
 const partnerBrands = [
-    { name: 'Google', slug: 'google', color: '4285F4', url: 'https://www.google.com' },
-    { name: 'Meta', slug: 'meta', color: '0467DF', url: 'https://www.meta.com' },
-    { name: 'TikTok', slug: 'tiktok', color: '000000', url: 'https://www.tiktok.com' },
-    { name: 'Mercado Pago', slug: 'mercadopago', color: '00B1EA', url: 'https://www.mercadopago.com.mx' },
-    { name: 'Stripe', slug: 'stripe', color: '635BFF', url: 'https://stripe.com/mx' },
+    { name: 'Google', slug: 'google', color: '4285F4' },
+    { name: 'Meta', slug: 'meta', color: '0467DF' },
+    { name: 'TikTok', slug: 'tiktok', color: '000000' },
+    { name: 'Mercado Pago', slug: 'mercadopago', color: '00B1EA' },
+    { name: 'Stripe', slug: 'stripe', color: '635BFF' },
 ];
 
 const failedBrands = ref<Record<string, boolean>>({});
@@ -482,22 +482,19 @@ onUnmounted(() => {
             </h2>
         </div>
 
-        <div class="brands-viewport relative mt-9 overflow-hidden">
+        <div class="brands-viewport relative mt-9 overflow-hidden" aria-hidden="true">
             <div class="brands-track">
-                <div v-for="groupIndex in 2" :key="groupIndex" class="brands-group"
-                    :aria-hidden="groupIndex === 2 ? 'true' : undefined">
+                <div v-for="groupIndex in 2" :key="groupIndex" class="brands-group">
                     <div v-for="(brand, bIdx) in partnerBrands" :key="`${groupIndex}-${brand.slug}-${bIdx}`"
                         class="brand-slot">
-                        <a :href="brand.url" target="_blank" rel="noopener noreferrer"
-                            class="flex h-[72px] w-full items-center justify-center rounded-2xl border border-border bg-card px-4 shadow-soft transition hover:-translate-y-1 sm:h-[86px]"
-                            :title="`Visitar ${brand.name}`" :aria-label="`Visitar ${brand.name}`"
-                            :tabindex="groupIndex === 2 ? -1 : undefined">
+                        <div
+                            class="flex h-[72px] w-full items-center justify-center rounded-2xl border border-border bg-card px-4 shadow-soft sm:h-[86px]">
                             <img v-if="!failedBrands[`${groupIndex}-${bIdx}`]"
-                                :src="`https://cdn.simpleicons.org/${brand.slug}/${brand.color}`" :alt="brand.name"
+                                :src="`https://cdn.simpleicons.org/${brand.slug}/${brand.color}`" alt=""
                                 loading="lazy" class="max-h-9 max-w-[72%] object-contain sm:max-h-[50px]"
                                 @error="failedBrands[`${groupIndex}-${bIdx}`] = true" />
                             <span v-else class="text-sm font-extrabold text-secondary">{{ brand.name }}</span>
-                        </a>
+                        </div>
                     </div>
                 </div>
             </div>

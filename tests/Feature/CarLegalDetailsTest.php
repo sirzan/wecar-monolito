@@ -29,6 +29,7 @@ function legalDetailsPublishPayload(CarBrand $brand, CarModel $model, CarVersion
         'body' => 'Sedán',
         'color' => 'Blanco',
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'plan_key' => $plan->key_name,
         'images' => [UploadedFile::fake()->image('carro.jpg')],
         ...$overrides,

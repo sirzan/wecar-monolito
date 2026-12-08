@@ -37,6 +37,8 @@ class VendeController extends Controller
             'images.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
         ]);
 
+        $validated['contact_whatsapp'] = preg_replace('/\D/', '', (string) $validated['contact_whatsapp']);
+
         $isAdmin = $request->user()->hasAdminPrivileges();
 
         $agency = app(AgencyContext::class)->current($request);
@@ -233,6 +235,8 @@ class VendeController extends Controller
             'primary_image' => ['nullable', 'string', 'max:2048'],
         ]);
 
+        $validated['contact_whatsapp'] = preg_replace('/\D/', '', (string) $validated['contact_whatsapp']);
+
         $version = $this->validateCarRelations($carVersions, $validated);
 
         $currentGallery = collect($car->gallery ?? [])
@@ -314,6 +318,7 @@ class VendeController extends Controller
                 'Vencido',
             ])],
             'city' => ['required', 'string', 'max:80'],
+            'contact_whatsapp' => ['required', 'string', 'min:10', 'max:20', 'regex:/^[0-9+()\-\s]+$/'],
             'state' => ['nullable', 'string', 'max:80'],
             'accepts_trade' => ['boolean'],
             'trade_preference' => ['nullable', 'string', 'max:160'],

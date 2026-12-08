@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3';
-import { Scale, X } from '@lucide/vue';
+import { ArrowLeft, Scale, X } from '@lucide/vue';
 import PublicLayout from '@/layouts/PublicLayout.vue';
 import SeoHead from '@/components/site/SeoHead.vue';
 import Button from '@/components/ui/Button.vue';
@@ -72,6 +72,12 @@ const valueFor = (car: CompareCar, key: (typeof rows)[number]['key']) => {
         <div class="mx-auto max-w-7xl">
             <h1 class="page-title text-secondary">Comparar autos</h1>
             <p class="page-subtitle mt-3 text-muted-foreground">Hasta 3 autos lado a lado.</p>
+            <Link
+                href="/comprar"
+                class="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-4 py-2 text-xs font-bold text-secondary transition hover:border-primary/40 hover:text-primary"
+            >
+                <ArrowLeft class="h-3.5 w-3.5" /> Regresar
+            </Link>
         </div>
     </section>
 
