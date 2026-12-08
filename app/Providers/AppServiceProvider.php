@@ -49,6 +49,10 @@ class AppServiceProvider extends ServiceProvider
             return $this->limitByRole($request, adminPerMinute: 60, userPerMinute: 30, guestPerMinute: 20);
         });
 
+        RateLimiter::for('ai-chatbot', function (Request $request): Limit {
+            return $this->limitByRole($request, adminPerMinute: 60, userPerMinute: 30, guestPerMinute: 15);
+        });
+
         RateLimiter::for('warranty-quote', function (Request $request): Limit {
             return $this->limitByRole($request, adminPerMinute: 30, userPerMinute: 10, guestPerMinute: 5);
         });

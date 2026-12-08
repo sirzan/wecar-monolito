@@ -5,10 +5,12 @@ use App\Models\CarBrand;
 use App\Models\CarModel;
 use App\Models\CarReport;
 use App\Models\CarStatus;
+use App\Models\Financiera;
 use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
@@ -215,4 +217,97 @@ it('updates car reports from admin', function () {
 
     expect($report->fresh()->status)->toBe('resolved');
     expect($report->fresh()->resolved_at)->not->toBeNull();
+});
+
+it('supports full crud for financieras by uuid including politicas_url validation and sync', function () {
+    $this->seed();
+    $admin = adminUser();
+
+    // Crear nueva financiera con URL de políticas
+    $this->actingAs($admin)
+        ->post('/admin/financieras', [
+            'nombre' => 'Financiera Prueba MX',
+            'slug' => '',
+            'tipo' => 'fintech',
+            'vehicle_condition' => 'any',
+            'brand_scope' => 'toyota, honda',
+            'max_vehicle_age' => 10,
+            'requires_membership' => false,
+            'tasa_min' => 13.5,
+            'tasa_max' => 19.5,
+            'cat_min' => 16.0,
+            'cat_max' => 24.0,
+            'enganche_pct' => 15,
+            'plazo_max' => 60,
+            'score_min' => 580,
+            'destacado' => true,
+            'politicas_url' => 'https://financieraprueba.mx/politicas-credito-auto',
+            'orden' => 5,
+            'activo' => true,
+        ])
+        ->assertRedirect();
+
+    $financiera = Financiera::query()->where('slug', 'financiera-prueba-mx')->first();
+
+    expect($financiera)->not->toBeNull()
+        ->and($financiera->politicas_url)->toBe('https://financieraprueba.mx/politicas-credito-auto')
+        ->and($financiera->brand_scope)->toBe(['toyota', 'honda']);
+
+    // Rechaza URL privada (SSRF) y slug duplicado con error de validación (no 500 ni 404)
+    $this->actingAs($admin)
+        ->post('/admin/financieras', [
+            'nombre' => 'Financiera Prueba MX',
+            'tipo' => 'fintech',
+            'vehicle_condition' => 'any',
+            'politicas_url' => 'http://127.0.0.1/internal',
+        ])
+        ->assertSessionHasErrors(['slug', 'politicas_url']);
+
+    // Actualizar por UUID (antes daba 404 por getRouteKeyName = slug)
+    $this->actingAs($admin)
+        ->patch('/admin/financieras/'.$financiera->getKey(), [
+            'nombre' => 'Financiera Prueba MX Editada',
+            'slug' => $financiera->slug,
+            'tipo' => 'banco',
+            'vehicle_condition' => 'used',
+            'politicas_url' => '',
+            'orden' => 2,
+            'activo' => true,
+        ])
+        ->assertRedirect();
+
+    expect($financiera->fresh()->nombre)->toBe('Financiera Prueba MX Editada')
+        ->and($financiera->fresh()->politicas_url)->toBeNull();
+
+    // Sincronizar políticas SIN URL: busca automáticamente con Firecrawl y guarda URL descubierta + resumen
+    config()->set('services.firecrawl.key', 'test-firecrawl');
+    config()->set('services.openai.key', null);
+
+    Http::fake([
+        'api.firecrawl.dev/*' => Http::response([
+            'data' => [
+                'web' => [[
+                    'url' => 'https://financieraprueba.mx/requisitos-auto',
+                    'markdown' => 'Requisitos: INE vigente, comprobante de ingresos de 3 meses, autos hasta 10 años de antigüedad y enganche mínimo del 15%.',
+                ]],
+            ],
+        ]),
+    ]);
+
+    $this->actingAs($admin)
+        ->post('/admin/financieras/'.$financiera->getKey().'/sync-politicas')
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    $fresh = $financiera->fresh();
+    expect($fresh->politicas_url)->toBe('https://financieraprueba.mx/requisitos-auto')
+        ->and($fresh->politicas_resumen)->toContain('INE vigente')
+        ->and($fresh->politicas_synced_at)->not->toBeNull();
+
+    // Eliminar por UUID (antes daba 404)
+    $this->actingAs($admin)
+        ->delete('/admin/financieras/'.$financiera->getKey())
+        ->assertRedirect();
+
+    expect(Financiera::query()->whereKey($financiera->getKey())->exists())->toBeFalse();
 });

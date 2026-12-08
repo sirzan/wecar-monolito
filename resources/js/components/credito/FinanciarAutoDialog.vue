@@ -9,6 +9,7 @@ import {
     ChevronLeft,
     ChevronRight,
     ChevronDown,
+    ExternalLink,
     FileText,
     Loader2,
     ShieldCheck,
@@ -1423,6 +1424,15 @@ const submit = async () => {
                                             <p class="mt-1 text-lg font-black text-secondary sm:text-xl">{{ approvedVisibleCount }} de {{ visibleOffers.length }}</p>
                                         </div>
                                     </div>
+                                    <div v-if="evaluation?.resumenEjecutivo" class="mt-4 border-t border-primary/15 pt-4 text-xs leading-relaxed text-secondary">
+                                        <p class="font-semibold">{{ evaluation.resumenEjecutivo }}</p>
+                                        <ul v-if="evaluation.recomendaciones?.length" class="mt-2 space-y-1 text-muted-foreground">
+                                            <li v-for="(tip, idx) in evaluation.recomendaciones.slice(0, 3)" :key="idx" class="flex items-start gap-1.5">
+                                                <span class="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-primary" />
+                                                <span>{{ tip }}</span>
+                                            </li>
+                                        </ul>
+                                    </div>
                                 </div>
 
                                 <p class="text-sm text-muted-foreground">
@@ -1493,6 +1503,18 @@ const submit = async () => {
                                                 <AlertCircle class="h-3.5 w-3.5" /> No elegible
                                             </span>
                                         </button>
+
+                                        <div v-if="offer.politicasUrl" class="mt-3 flex justify-end border-t border-border/60 pt-2.5">
+                                            <a
+                                                :href="offer.politicasUrl"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                class="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
+                                                @click.stop
+                                            >
+                                                Ver políticas de la financiera <ExternalLink class="h-3 w-3" />
+                                            </a>
+                                        </div>
                                     </article>
                                 </div>
 

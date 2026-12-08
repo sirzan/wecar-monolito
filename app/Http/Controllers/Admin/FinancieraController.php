@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Financiera;
+use App\Services\FinancieraPolicyService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -14,23 +15,33 @@ use Inertia\Response;
 
 class FinancieraController extends Controller
 {
+    public function __construct(private readonly FinancieraPolicyService $policies) {}
+
     public function index(): Response
     {
         return Inertia::render('Admin/Financieras', [
-            'financieras' => Financiera::query()->orderBy('orden')->get(),
+            'financieras' => Financiera::query()->orderBy('orden')->orderBy('nombre')->get(),
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
         Financiera::query()->create($this->validated($request));
+        $this->policies->bumpCatalogVersion();
 
         return back()->with('success', 'Financiera creada.');
     }
 
     public function update(Request $request, Financiera $financiera): RedirectResponse
     {
-        $financiera->update($this->validated($request, $financiera));
+        $data = $this->validated($request, $financiera);
+
+        if (($data['politicas_url'] ?? null) !== $financiera->politicas_url && blank($data['politicas_resumen'] ?? null)) {
+            $data['politicas_synced_at'] = null;
+        }
+
+        $financiera->update($data);
+        $this->policies->bumpCatalogVersion();
 
         return back()->with('success', 'Financiera actualizada.');
     }
@@ -38,8 +49,20 @@ class FinancieraController extends Controller
     public function destroy(Financiera $financiera): RedirectResponse
     {
         $financiera->delete();
+        $this->policies->bumpCatalogVersion();
 
         return back()->with('success', 'Financiera eliminada.');
+    }
+
+    public function syncPolicies(Financiera $financiera): RedirectResponse
+    {
+        $summary = $this->policies->sync($financiera, true);
+
+        if (! filled($summary)) {
+            return back()->with('error', 'No se pudieron obtener políticas automáticamente. Verifica la URL o captura un resumen manual.');
+        }
+
+        return back()->with('success', 'Políticas de '.$financiera->nombre.' actualizadas para el análisis con IA.');
     }
 
     /**
@@ -47,9 +70,18 @@ class FinancieraController extends Controller
      */
     private function validated(Request $request, ?Financiera $financiera = null): array
     {
+        $rawSlug = trim((string) $request->input('slug', ''));
+        $rawNombre = trim((string) $request->input('nombre', ''));
+        $normalizedSlug = Str::slug($rawSlug !== '' ? $rawSlug : $rawNombre);
+
+        $request->merge([
+            'slug' => $normalizedSlug !== '' ? $normalizedSlug : null,
+            'politicas_url' => filled($request->input('politicas_url')) ? trim((string) $request->input('politicas_url')) : null,
+        ]);
+
         $validated = $request->validate([
             'nombre' => ['required', 'string', 'max:120'],
-            'slug' => ['nullable', 'string', 'max:140', Rule::unique('financieras', 'slug')->ignore($financiera?->getKey())],
+            'slug' => ['required', 'string', 'max:140', Rule::unique('financieras', 'slug')->ignore($financiera?->getKey())],
             'tipo' => ['required', 'in:banco,financiera_marca,autofinanciamiento,prendaria,fintech'],
             'vehicle_condition' => ['required', 'in:any,new,used'],
             'brand_scope' => ['nullable', 'string', 'max:500'],
@@ -68,12 +100,25 @@ class FinancieraController extends Controller
             'aplica_para' => ['nullable', 'string', 'max:200'],
             'contacto' => ['nullable', 'string', 'max:200'],
             'notas' => ['nullable', 'string', 'max:2000'],
+            'politicas_url' => [
+                'nullable',
+                'url:http,https',
+                'max:500',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (filled($value) && ! $this->policies->isSafePublicUrl((string) $value)) {
+                        $fail('La URL de políticas debe ser una dirección pública válida (http o https).');
+                    }
+                },
+            ],
+            'politicas_resumen' => ['nullable', 'string', 'max:5000'],
             'orden' => ['nullable', 'integer', 'min:0'],
             'activo' => ['boolean'],
         ]);
 
-        $validated['slug'] = empty($validated['slug']) ? Str::slug($validated['nombre']) : $validated['slug'];
         $validated['orden'] = $validated['orden'] ?? 0;
+        $validated['politicas_resumen'] = filled($validated['politicas_resumen'] ?? null)
+            ? trim((string) $validated['politicas_resumen'])
+            : null;
 
         if (filled($validated['tasa_min'] ?? null)
             && filled($validated['tasa_max'] ?? null)
