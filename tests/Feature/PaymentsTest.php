@@ -73,6 +73,7 @@ function paymentCar(User $user, string $statusName = 'pendiente'): Car
         'km' => 45000,
         'price' => 300000,
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'description' => 'Auto de prueba para pagos.',
         'is_published' => true,
         'published_at' => now(),
@@ -220,6 +221,7 @@ it('publishes paid-plan cars only after checkout', function () {
         'price' => 350000,
         'description' => 'Auto en perfectas condiciones con servicio al día.',
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'plan_key' => $plan->key_name,
         'images' => [UploadedFile::fake()->image('carro.jpg')],
     ]);
@@ -424,6 +426,7 @@ function vendePayload(Plan $plan, array $overrides = []): array
         'price' => 350000,
         'description' => 'Auto en perfectas condiciones con servicio al día.',
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'plan_key' => $plan->key_name,
         'images' => [UploadedFile::fake()->image('carro.jpg')],
     ], $overrides);

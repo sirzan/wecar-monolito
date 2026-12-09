@@ -147,6 +147,7 @@ it('requires a valid version to publish a car', function () {
         'price' => 350000,
         'description' => 'Auto en perfectas condiciones con servicio al día.',
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'images' => [],
     ])->assertSessionHasErrors(['version_id', 'images']);
 });

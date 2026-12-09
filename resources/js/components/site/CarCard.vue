@@ -45,6 +45,7 @@ export interface CarCardData {
     created_at?: string | null;
     updated_at?: string | null;
     url: string;
+    whatsapp?: string | null;
 }
 
 const props = defineProps<{ car: CarCardData }>();
@@ -103,8 +104,14 @@ const share = async () => {
 };
 
 const whatsappUrl = computed(() => {
+    const digits = (props.car.whatsapp ?? '').replace(/\D/g, '');
+
+    if (!digits) return null;
+
+    const phone = digits.length === 10 ? `52${digits}` : digits;
     const text = `Hola, me interesa el ${props.car.brand ?? ''} ${props.car.model ?? ''} ${props.car.year}`;
-    return `https://wa.me/5218112345678?text=${encodeURIComponent(text)}`;
+
+    return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 });
 
 const openDetail = (event: MouseEvent) => {
@@ -230,6 +237,7 @@ const openDetail = (event: MouseEvent) => {
                     <Landmark class="h-4 w-4 sm:h-5 sm:w-5" />
                 </Link>
                 <a
+                    v-if="whatsappUrl"
                     :href="whatsappUrl"
                     target="_blank"
                     rel="noopener noreferrer"

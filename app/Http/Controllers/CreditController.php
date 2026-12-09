@@ -13,6 +13,7 @@ use App\Services\CreditDocumentService;
 use App\Services\CreditEvaluationService;
 use App\Services\CreditOfferService;
 use App\Services\CreditScoringService;
+use App\Services\FinancingQuotePdfService;
 use App\Services\MembershipService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class CreditController extends Controller
 {
@@ -30,6 +32,7 @@ class CreditController extends Controller
         private readonly CreditScoringService $scoring,
         private readonly CreditOfferService $offers,
         private readonly MembershipService $memberships,
+        private readonly FinancingQuotePdfService $quotePdf,
     ) {}
 
     public function financieras(): JsonResponse
@@ -473,5 +476,194 @@ class CreditController extends Controller
             ->firstOrFail();
 
         return response()->file($this->documents->downloadPath($document));
+    }
+
+    public function quotePdf(Request $request): SymfonyResponse
+    {
+        $validated = $request->validate([
+            'financiera' => ['nullable', 'string', 'max:160'],
+            'price' => ['required', 'numeric', 'min:1'],
+            'down_payment' => ['required', 'numeric', 'min:0'],
+            'down_payment_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'term_months' => ['required', 'integer', 'min:12', 'max:84'],
+            'monthly_payment' => ['required', 'numeric', 'min:0'],
+            'rate' => ['required', 'numeric', 'min:0'],
+            'cat' => ['nullable', 'numeric', 'min:0'],
+            'service_fee' => ['nullable', 'numeric', 'min:0'],
+            'total_to_pay' => ['nullable', 'numeric', 'min:0'],
+            'profile' => ['nullable', 'array'],
+            'profile.ingreso_mensual' => ['nullable', 'numeric', 'min:0'],
+            'profile.antiguedad' => ['nullable'],
+            'profile.bureau' => ['nullable', 'string', 'max:40'],
+            'car' => ['required', 'array'],
+            'car.brand' => ['required', 'string', 'max:120'],
+            'car.model' => ['required', 'string', 'max:120'],
+            'car.version' => ['nullable', 'string', 'max:160'],
+            'car.year' => ['required', 'integer', 'min:1990', 'max:'.(date('Y') + 2)],
+            'applicant' => ['nullable', 'array'],
+            'applicant.full_name' => ['nullable', 'string', 'max:160'],
+            'applicant.email' => ['nullable', 'email', 'max:255'],
+            'applicant.phone' => ['nullable', 'string', 'max:30'],
+            'applicant.rfc' => ['nullable', 'string', 'max:20'],
+            'applicant.curp' => ['nullable', 'string', 'max:30'],
+            'applicant.address' => ['nullable', 'string', 'max:255'],
+            'applicant.empresa' => ['nullable', 'string', 'max:160'],
+            'applicant.ingreso_mensual' => ['nullable', 'numeric', 'min:0'],
+            'applicant.banco' => ['nullable', 'string', 'max:80'],
+            'documents' => ['nullable', 'array'],
+        ]);
+
+        $price = (float) $validated['price'];
+        $downPayment = (float) $validated['down_payment'];
+        $term = (int) $validated['term_months'];
+        $monthly = (float) $validated['monthly_payment'];
+        $documents = $validated['documents'] ?? [];
+
+        $quote = [
+            'folio' => 'CR-'.str_pad((string) random_int(0, 99999999), 8, '0', STR_PAD_LEFT),
+            'issued_at' => now(),
+            'valid_until' => now()->addDays(15),
+            'show_expediente' => filled($validated['applicant']['full_name'] ?? null),
+            'financiera' => $validated['financiera'] ?? null,
+            'price' => $price,
+            'down_payment' => $downPayment,
+            'down_payment_percent' => $validated['down_payment_percent'] ?? ($price > 0 ? round($downPayment / $price * 100, 1) : null),
+            'term_months' => $term,
+            'monthly_payment' => $monthly,
+            'financed_amount' => max($price - $downPayment, 0),
+            'rate' => (float) $validated['rate'],
+            'cat' => isset($validated['cat']) ? (float) $validated['cat'] : null,
+            'service_fee' => isset($validated['service_fee']) ? (float) $validated['service_fee'] : round($price * 0.025, 2),
+            'total_to_pay' => isset($validated['total_to_pay']) ? (float) $validated['total_to_pay'] : $monthly * $term + $downPayment,
+            'profile' => [
+                'ingreso_mensual' => $validated['profile']['ingreso_mensual'] ?? null,
+                'antiguedad' => $this->tenureLabel($validated['profile']['antiguedad'] ?? null),
+                'bureau' => $this->bureauLabel($validated['profile']['bureau'] ?? null),
+            ],
+            'car' => [
+                'brand' => $validated['car']['brand'],
+                'model' => $validated['car']['model'],
+                'version' => $validated['car']['version'] ?? null,
+                'year' => (int) $validated['car']['year'],
+            ],
+            'applicant' => $validated['applicant'] ?? [],
+            'documents' => $this->documentRows($documents),
+        ];
+
+        return $this->quotePdf
+            ->pdf($quote)
+            ->download('cotizacion-financiamiento-'.$quote['folio'].'.pdf');
+    }
+
+    public function applicationQuotePdf(Request $request, CreditApplication $application): SymfonyResponse
+    {
+        abort_unless(
+            $request->user()->getKey() === $application->user_id || $request->user()->hasAnyRole(['superadmin', 'manager', 'viewer']),
+            403,
+        );
+
+        $application->loadMissing(['documents']);
+
+        $documents = $application->documents
+            ->pluck('slot')
+            ->mapWithKeys(fn (string $slot) => [$slot => true])
+            ->all();
+
+        $address = collect([
+            $application->calle,
+            $application->colonia,
+            $application->cp,
+            $application->alcaldia,
+            $application->ciudad,
+        ])->filter()->implode(', ');
+
+        $quote = [
+            'folio' => $application->folio,
+            'issued_at' => $application->created_at ?? now(),
+            'valid_until' => ($application->created_at ?? now())->copy()->addDays(15),
+            'show_expediente' => true,
+            'financiera' => $application->financiera_name,
+            'price' => (float) $application->car_price,
+            'down_payment' => (float) $application->down_payment,
+            'down_payment_percent' => (float) $application->car_price > 0
+                ? round((float) $application->down_payment / (float) $application->car_price * 100, 1)
+                : null,
+            'term_months' => (int) $application->term_months,
+            'monthly_payment' => (float) $application->monthly_payment,
+            'financed_amount' => max((float) $application->car_price - (float) $application->down_payment, 0),
+            'rate' => $application->rate !== null ? (float) $application->rate : null,
+            'cat' => $application->cat !== null ? (float) $application->cat : null,
+            'service_fee' => $application->service_fee !== null ? (float) $application->service_fee : null,
+            'total_to_pay' => $application->total_to_pay !== null ? (float) $application->total_to_pay : null,
+            'profile' => [
+                'ingreso_mensual' => $application->ingreso_mensual !== null ? (float) $application->ingreso_mensual : null,
+                'antiguedad' => $this->tenureLabel($application->antiguedad),
+                'bureau' => null,
+            ],
+            'car' => [
+                'brand' => $application->car_brand,
+                'model' => $application->car_model,
+                'version' => $application->car_version,
+                'year' => (int) $application->car_year,
+            ],
+            'applicant' => [
+                'full_name' => $application->full_name,
+                'rfc' => $application->rfc,
+                'curp' => $application->curp,
+                'phone' => $application->phone,
+                'email' => $application->email,
+                'address' => $address ?: null,
+                'empresa' => $application->empresa,
+                'ingreso_mensual' => $application->ingreso_mensual !== null ? (float) $application->ingreso_mensual : null,
+                'banco' => $application->banco,
+            ],
+            'documents' => $this->documentRows($documents),
+        ];
+
+        return $this->quotePdf
+            ->pdf($quote)
+            ->download('cotizacion-financiamiento-'.$application->folio.'.pdf');
+    }
+
+    private function tenureLabel(mixed $value): ?string
+    {
+        if ($value === null || is_array($value) || is_object($value) || trim((string) $value) === '') {
+            return null;
+        }
+
+        return is_numeric($value) ? (int) $value.' años' : (string) $value;
+    }
+
+    private function bureauLabel(?string $value): ?string
+    {
+        return match ($value) {
+            'excelente' => 'Excelente historial',
+            'bueno' => 'Buen historial',
+            'regular' => 'Historial regular',
+            'sin-historial' => 'Sin historial',
+            'malo' => 'Historial con observaciones',
+            default => $value,
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $documents
+     * @return array<int, array{label: string, status: string}>
+     */
+    private function documentRows(array $documents): array
+    {
+        $labels = [
+            'ine' => 'Identificación oficial (INE)',
+            'domicilio' => 'Comprobante de domicilio (CFE/Agua)',
+            'estado_cuenta' => 'Comprobante de ingresos (3 meses nómina)',
+        ];
+
+        return collect($labels)
+            ->map(fn (string $label, string $slot) => [
+                'label' => $label,
+                'status' => ! empty($documents[$slot]) ? 'Entregado' : 'Pendiente',
+            ])
+            ->values()
+            ->all();
     }
 }

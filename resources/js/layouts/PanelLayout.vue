@@ -47,6 +47,8 @@ interface AuthUser {
     email: string;
     avatar_url?: string | null;
     didit_status?: string | null;
+    email_verified_at?: string | null;
+    email_verification_grace_ends_at?: string | null;
     roles: string[];
     permissions: string[];
 }
@@ -71,6 +73,14 @@ const avatarInput = ref<HTMLInputElement | null>(null);
 const displayName = computed(() => user.value?.name || user.value?.email?.split('@')[0] || 'Mi cuenta');
 const initial = computed(() => displayName.value.charAt(0).toUpperCase());
 const diditStatus = computed(() => user.value?.didit_status || 'unverified');
+const emailVerified = computed(() => Boolean(user.value?.email_verified_at));
+const emailGraceDaysLeft = computed(() => {
+    const endsAt = user.value?.email_verification_grace_ends_at;
+
+    if (!endsAt || emailVerified.value) return null;
+
+    return Math.max(0, Math.ceil((new Date(endsAt).getTime() - Date.now()) / 86_400_000));
+});
 const diditPending = computed(() => diditStatus.value === 'pending');
 const diditInReview = computed(() => diditStatus.value === 'in_review');
 const diditFailed = computed(() => ['declined', 'expired'].includes(diditStatus.value));
@@ -438,6 +448,21 @@ watch(
 
                 <!-- Columna principal con el contenido de la vista actual -->
                 <main class="min-w-0">
+                    <div
+                        v-if="!emailVerified"
+                        class="mb-4 flex flex-col gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                        <p>
+                            <strong>Verifica tu correo electrónico.</strong>
+                            <template v-if="emailGraceDaysLeft !== null && emailGraceDaysLeft > 0">
+                                Te quedan {{ emailGraceDaysLeft }} {{ emailGraceDaysLeft === 1 ? 'día' : 'días' }} para publicar y financiar sin restricciones.
+                            </template>
+                            <template v-else>
+                                Tu plazo terminó: verifica tu correo para publicar o solicitar financiamiento.
+                            </template>
+                        </p>
+                        <a href="/email/verify" class="shrink-0 font-bold text-amber-900 underline">Verificar ahora</a>
+                    </div>
                     <slot />
                 </main>
             </div>
