@@ -272,10 +272,10 @@ class ExternalSearchService
      * @param  array<string, mixed>  $filters
      * @return array{results: array<int, array<string, mixed>>, total: int}
      */
-    public function searchStored(?User $user, array $filters = [], int $limit = 24): array
+    public function searchStored(?User $user, array $filters = [], int $limit = 24, int $offset = 0): array
     {
         $unlimited = $this->hasUnlimitedAccess($user);
-        $stored = $this->cache->searchListings($filters, $limit);
+        $stored = $this->cache->searchListings($filters, $limit, $offset);
 
         return [
             'results' => $this->normalizer->toClient($stored['results'], $unlimited),

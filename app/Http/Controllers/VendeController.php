@@ -9,6 +9,7 @@ use App\Models\CarStatus;
 use App\Models\CarVersion;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Services\AdminNotificationService;
 use App\Services\CarCatalog\CarVersionService;
 use App\Services\PaymentCheckoutService;
 use App\Services\PaymentMethodsService;
@@ -30,6 +31,7 @@ class VendeController extends Controller
         PublicationPlanService $publicationPlans,
         PaymentMethodsService $paymentMethods,
         PaymentCheckoutService $checkout,
+        AdminNotificationService $adminNotifications,
     ): SymfonyResponse|RedirectResponse {
         $validated = $request->validate([
             ...$this->carRules(),
@@ -186,6 +188,12 @@ class VendeController extends Controller
                 'ends_at' => $requiresPayment ? null : now()->addWeeks((int) $plan->duration_weeks),
                 'metadata' => $publicationPlans->snapshot($plan),
             ]);
+        }
+
+        $adminNotifications->notifyCarCreated($car, $request->user());
+
+        if ($subscription && ! $requiresPayment) {
+            $adminNotifications->notifyPlanPurchased($subscription);
         }
 
         if ($request->routeIs('admin.cars.store')) {

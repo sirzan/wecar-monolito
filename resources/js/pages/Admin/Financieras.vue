@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
-import { router } from '@inertiajs/vue3';
-import { Pencil, Trash2 } from '@lucide/vue';
+import { computed, ref } from 'vue';
+import { router, useForm } from '@inertiajs/vue3';
+import { ExternalLink, Loader2, Pencil, RefreshCw, Sparkles, Trash2 } from '@lucide/vue';
 import AdminLayout from '@/layouts/AdminLayout.vue';
 import Button from '@/components/ui/Button.vue';
+import FormFieldError from '@/components/ui/FormFieldError.vue';
 import Input from '@/components/ui/Input.vue';
 import Label from '@/components/ui/Label.vue';
 
@@ -29,6 +30,9 @@ interface FinancieraItem {
     destacado: boolean;
     contacto: string | null;
     notas: string | null;
+    politicas_url: string | null;
+    politicas_resumen: string | null;
+    politicas_synced_at: string | null;
     orden: number;
     activo: boolean;
 }
@@ -36,7 +40,9 @@ interface FinancieraItem {
 const props = defineProps<{ financieras: FinancieraItem[] }>();
 
 const editingId = ref<string | null>(null);
-const form = reactive({
+const syncingId = ref<string | null>(null);
+
+const initialValues = () => ({
     nombre: '',
     slug: '',
     tipo: 'banco',
@@ -55,119 +61,315 @@ const form = reactive({
     destacado: false,
     contacto: '',
     notas: '',
-    orden: 0,
+    politicas_url: '',
+    politicas_resumen: '',
+    orden: 0 as number | string,
     activo: true,
 });
 
+const form = useForm(initialValues());
+
+const editingItem = computed(() =>
+    editingId.value ? props.financieras.find((item) => item.id === editingId.value) ?? null : null,
+);
+
 const reset = () => {
     editingId.value = null;
-    Object.assign(form, {
-        nombre: '', slug: '', tipo: 'banco', vehicle_condition: 'any', brand_scope: '', max_vehicle_age: '', requires_membership: false, aplica_para: '', tasa_min: '', tasa_max: '', cat_min: '', cat_max: '',
-        enganche_pct: '', plazo_max: '', score_min: '', destacado: false, contacto: '', notas: '', orden: 0, activo: true,
-    });
+    form.defaults(initialValues());
+    form.reset();
+    form.clearErrors();
 };
 
 const edit = (item: FinancieraItem) => {
     editingId.value = item.id;
-    Object.assign(form, {
-        nombre: item.nombre,
-        slug: item.slug,
-        tipo: item.tipo,
-        vehicle_condition: item.vehicle_condition,
-        brand_scope: (item.brand_scope ?? []).join(', '),
-        max_vehicle_age: item.max_vehicle_age ?? '',
-        requires_membership: item.requires_membership,
-        aplica_para: item.aplica_para ?? '',
-        tasa_min: item.tasa_min ?? '',
-        tasa_max: item.tasa_max ?? '',
-        cat_min: item.cat_min ?? '',
-        cat_max: item.cat_max ?? '',
-        enganche_pct: item.enganche_pct ?? '',
-        plazo_max: item.plazo_max ?? '',
-        score_min: item.score_min ?? '',
-        destacado: item.destacado,
-        contacto: item.contacto ?? '',
-        notas: item.notas ?? '',
-        orden: item.orden,
-        activo: item.activo,
-    });
+    form.clearErrors();
+    form.nombre = item.nombre;
+    form.slug = item.slug;
+    form.tipo = item.tipo;
+    form.vehicle_condition = item.vehicle_condition;
+    form.brand_scope = (item.brand_scope ?? []).join(', ');
+    form.max_vehicle_age = item.max_vehicle_age ?? '';
+    form.requires_membership = item.requires_membership;
+    form.aplica_para = item.aplica_para ?? '';
+    form.tasa_min = item.tasa_min ?? '';
+    form.tasa_max = item.tasa_max ?? '';
+    form.cat_min = item.cat_min ?? '';
+    form.cat_max = item.cat_max ?? '';
+    form.enganche_pct = item.enganche_pct ?? '';
+    form.plazo_max = item.plazo_max ?? '';
+    form.score_min = item.score_min ?? '';
+    form.destacado = item.destacado;
+    form.contacto = item.contacto ?? '';
+    form.notas = item.notas ?? '';
+    form.politicas_url = item.politicas_url ?? '';
+    form.politicas_resumen = item.politicas_resumen ?? '';
+    form.orden = item.orden;
+    form.activo = item.activo;
+};
+
+const toNullableNumber = (value: number | string): number | null => {
+    if (value === '' || value === null || value === undefined) {
+        return null;
+    }
+
+    const parsed = Number(value);
+
+    return Number.isFinite(parsed) ? parsed : null;
 };
 
 const submit = () => {
-    const payload = { ...form };
+    const transformed = form.transform((data) => ({
+        ...data,
+        max_vehicle_age: toNullableNumber(data.max_vehicle_age),
+        tasa_min: toNullableNumber(data.tasa_min),
+        tasa_max: toNullableNumber(data.tasa_max),
+        cat_min: toNullableNumber(data.cat_min),
+        cat_max: toNullableNumber(data.cat_max),
+        enganche_pct: toNullableNumber(data.enganche_pct),
+        plazo_max: toNullableNumber(data.plazo_max),
+        score_min: toNullableNumber(data.score_min),
+        orden: toNullableNumber(data.orden) ?? 0,
+    }));
+
     if (editingId.value) {
-        router.patch(`/admin/financieras/${editingId.value}`, payload, { preserveScroll: true, onSuccess: reset });
+        transformed.patch(`/admin/financieras/${editingId.value}`, {
+            preserveScroll: true,
+            onSuccess: reset,
+        });
     } else {
-        router.post('/admin/financieras', payload, { preserveScroll: true, onSuccess: reset });
+        transformed.post('/admin/financieras', {
+            preserveScroll: true,
+            onSuccess: reset,
+        });
     }
+};
+
+const syncPolicies = (item: FinancieraItem) => {
+    if (syncingId.value) {
+        return;
+    }
+
+    syncingId.value = item.id;
+    router.post(
+        `/admin/financieras/${item.id}/sync-politicas`,
+        {},
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                if (editingId.value === item.id) {
+                    const updated = props.financieras.find((entry) => entry.id === item.id);
+                    if (updated) {
+                        edit(updated);
+                    }
+                }
+            },
+            onFinish: () => {
+                syncingId.value = null;
+            },
+        },
+    );
 };
 
 const destroy = (item: FinancieraItem) => {
     if (!window.confirm(`¿Eliminar ${item.nombre}?`)) return;
-    router.delete(`/admin/financieras/${item.id}`, { preserveScroll: true });
+    router.delete(`/admin/financieras/${item.id}`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            if (editingId.value === item.id) {
+                reset();
+            }
+        },
+    });
 };
 </script>
 
 <template>
     <div class="mx-auto max-w-[1400px]">
-        <h1 class="text-3xl font-semibold tracking-tight">Financieras</h1>
-        <p class="mt-1 text-sm text-muted-foreground">Bancos y financieras mostradas en el comparador de crédito.</p>
+        <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+                <h1 class="text-3xl font-semibold tracking-tight">Financieras</h1>
+                <p class="mt-1 text-sm text-muted-foreground">
+                    Bancos y financieras mostradas en el comparador de crédito y analizadas por la IA.
+                </p>
+            </div>
+            <Button v-if="editingId" type="button" variant="outline" size="sm" @click="reset">
+                Nueva financiera
+            </Button>
+        </div>
 
-        <div class="mt-6 grid gap-6 lg:grid-cols-[380px_1fr]">
+        <div class="mt-6 grid gap-6 lg:grid-cols-[400px_1fr]">
             <form class="rounded-2xl border border-border bg-card/50 p-5" @submit.prevent="submit">
                 <h2 class="font-semibold">{{ editingId ? 'Editar financiera' : 'Nueva financiera' }}</h2>
                 <div class="mt-4 space-y-3">
-                    <div><Label>Nombre</Label><Input v-model="form.nombre" class="mt-1.5" /></div>
-                    <div><Label>Slug</Label><Input v-model="form.slug" class="mt-1.5" placeholder="Se genera automáticamente" /></div>
                     <div>
-                        <Label>Tipo</Label>
-                        <select v-model="form.tipo" class="mt-1.5 h-11 w-full rounded-xl border border-input bg-background px-3 text-sm">
+                        <Label for="fin-nombre">Nombre *</Label>
+                        <Input id="fin-nombre" v-model="form.nombre" :invalid="Boolean(form.errors.nombre)" class="mt-1.5" placeholder="Ej. BBVA Auto" />
+                        <FormFieldError :message="form.errors.nombre" />
+                    </div>
+                    <div>
+                        <Label for="fin-slug">Slug</Label>
+                        <Input id="fin-slug" v-model="form.slug" :invalid="Boolean(form.errors.slug)" class="mt-1.5" placeholder="Se genera automáticamente" />
+                        <FormFieldError :message="form.errors.slug" />
+                    </div>
+                    <div>
+                        <Label for="fin-tipo">Tipo</Label>
+                        <select id="fin-tipo" v-model="form.tipo" class="mt-1.5 h-11 w-full rounded-xl border border-input bg-background px-3 text-sm">
                             <option value="banco">Banco</option>
                             <option value="financiera_marca">Financiera de marca</option>
                             <option value="autofinanciamiento">Autofinanciamiento</option>
                             <option value="prendaria">Prendaria</option>
                             <option value="fintech">Fintech</option>
                         </select>
+                        <FormFieldError :message="form.errors.tipo" />
                     </div>
                     <div>
-                        <Label>Condición del auto</Label>
-                        <select v-model="form.vehicle_condition" class="mt-1.5 h-11 w-full rounded-xl border border-input bg-background px-3 text-sm">
+                        <Label for="fin-condition">Condición del auto</Label>
+                        <select id="fin-condition" v-model="form.vehicle_condition" class="mt-1.5 h-11 w-full rounded-xl border border-input bg-background px-3 text-sm">
                             <option value="any">Nuevos y seminuevos</option>
                             <option value="new">Solo nuevos</option>
                             <option value="used">Solo seminuevos</option>
                         </select>
+                        <FormFieldError :message="form.errors.vehicle_condition" />
                     </div>
-                    <div><Label>Marcas permitidas (slugs separados por coma)</Label><Input v-model="form.brand_scope" class="mt-1.5" placeholder="volkswagen, audi, seat" /></div>
+                    <div>
+                        <Label for="fin-brands">Marcas permitidas (slugs separados por coma)</Label>
+                        <Input id="fin-brands" v-model="form.brand_scope" class="mt-1.5" placeholder="volkswagen, audi, seat" />
+                        <FormFieldError :message="form.errors.brand_scope" />
+                    </div>
                     <div class="grid grid-cols-2 gap-3">
-                        <div><Label>Edad máx. del auto</Label><Input v-model.number="form.max_vehicle_age" type="number" min="0" class="mt-1.5" /></div>
-                        <label class="flex items-center gap-2 pt-6 text-sm"><input v-model="form.requires_membership" type="checkbox" /> Requiere membresía</label>
+                        <div>
+                            <Label for="fin-age">Edad máx. del auto</Label>
+                            <Input id="fin-age" v-model="form.max_vehicle_age" type="number" min="0" class="mt-1.5" />
+                            <FormFieldError :message="form.errors.max_vehicle_age" />
+                        </div>
+                        <label class="flex items-center gap-2 pt-6 text-sm">
+                            <input v-model="form.requires_membership" type="checkbox" /> Requiere membresía
+                        </label>
                     </div>
-                    <div><Label>Aplica para</Label><Input v-model="form.aplica_para" class="mt-1.5" placeholder="Autos nuevos y seminuevos" /></div>
+                    <div>
+                        <Label for="fin-aplica">Aplica para</Label>
+                        <Input id="fin-aplica" v-model="form.aplica_para" class="mt-1.5" placeholder="Autos nuevos y seminuevos" />
+                        <FormFieldError :message="form.errors.aplica_para" />
+                    </div>
                     <div class="grid grid-cols-2 gap-3">
-                        <div><Label>Tasa mín.</Label><Input v-model.number="form.tasa_min" type="number" step="0.01" class="mt-1.5" /></div>
-                        <div><Label>Tasa máx.</Label><Input v-model.number="form.tasa_max" type="number" step="0.01" class="mt-1.5" /></div>
-                        <div><Label>CAT mín.</Label><Input v-model.number="form.cat_min" type="number" step="0.01" class="mt-1.5" /></div>
-                        <div><Label>CAT máx.</Label><Input v-model.number="form.cat_max" type="number" step="0.01" class="mt-1.5" /></div>
-                        <div><Label>Enganche %</Label><Input v-model.number="form.enganche_pct" type="number" min="0" class="mt-1.5" /></div>
-                        <div><Label>Plazo máx.</Label><Input v-model.number="form.plazo_max" type="number" min="1" class="mt-1.5" /></div>
-                        <div><Label>Score mín.</Label><Input v-model.number="form.score_min" type="number" min="0" class="mt-1.5" /></div>
-                        <div><Label>Orden</Label><Input v-model.number="form.orden" type="number" min="0" class="mt-1.5" /></div>
+                        <div>
+                            <Label for="fin-tasa-min">Tasa mín.</Label>
+                            <Input id="fin-tasa-min" v-model="form.tasa_min" :invalid="Boolean(form.errors.tasa_min)" type="number" step="0.01" class="mt-1.5" />
+                            <FormFieldError :message="form.errors.tasa_min" />
+                        </div>
+                        <div>
+                            <Label for="fin-tasa-max">Tasa máx.</Label>
+                            <Input id="fin-tasa-max" v-model="form.tasa_max" :invalid="Boolean(form.errors.tasa_max)" type="number" step="0.01" class="mt-1.5" />
+                            <FormFieldError :message="form.errors.tasa_max" />
+                        </div>
+                        <div>
+                            <Label for="fin-cat-min">CAT mín.</Label>
+                            <Input id="fin-cat-min" v-model="form.cat_min" :invalid="Boolean(form.errors.cat_min)" type="number" step="0.01" class="mt-1.5" />
+                            <FormFieldError :message="form.errors.cat_min" />
+                        </div>
+                        <div>
+                            <Label for="fin-cat-max">CAT máx.</Label>
+                            <Input id="fin-cat-max" v-model="form.cat_max" :invalid="Boolean(form.errors.cat_max)" type="number" step="0.01" class="mt-1.5" />
+                            <FormFieldError :message="form.errors.cat_max" />
+                        </div>
+                        <div>
+                            <Label for="fin-enganche">Enganche %</Label>
+                            <Input id="fin-enganche" v-model="form.enganche_pct" type="number" min="0" class="mt-1.5" />
+                            <FormFieldError :message="form.errors.enganche_pct" />
+                        </div>
+                        <div>
+                            <Label for="fin-plazo">Plazo máx.</Label>
+                            <Input id="fin-plazo" v-model="form.plazo_max" type="number" min="1" class="mt-1.5" />
+                            <FormFieldError :message="form.errors.plazo_max" />
+                        </div>
+                        <div>
+                            <Label for="fin-score">Score mín.</Label>
+                            <Input id="fin-score" v-model="form.score_min" type="number" min="0" class="mt-1.5" />
+                            <FormFieldError :message="form.errors.score_min" />
+                        </div>
+                        <div>
+                            <Label for="fin-orden">Orden</Label>
+                            <Input id="fin-orden" v-model="form.orden" type="number" min="0" class="mt-1.5" />
+                            <FormFieldError :message="form.errors.orden" />
+                        </div>
                     </div>
-                    <div><Label>Contacto</Label><Input v-model="form.contacto" class="mt-1.5" /></div>
-                    <div><Label>Notas</Label><textarea v-model="form.notas" rows="2" class="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm" /></div>
+
+                    <div class="rounded-xl border border-border bg-background/60 p-3 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <Label for="fin-politicas-url" class="flex items-center gap-1.5">
+                                <Sparkles class="h-3.5 w-3.5 text-primary" /> URL de políticas (IA)
+                            </Label>
+                            <button
+                                v-if="editingItem"
+                                type="button"
+                                :disabled="syncingId === editingItem.id"
+                                class="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline disabled:opacity-50"
+                                @click="syncPolicies(editingItem)"
+                            >
+                                <Loader2 v-if="syncingId === editingItem.id" class="h-3 w-3 animate-spin" />
+                                <RefreshCw v-else class="h-3 w-3" />
+                                {{ syncingId === editingItem.id ? 'Buscando…' : form.politicas_url ? 'Leer URL' : 'Buscar con IA' }}
+                            </button>
+                        </div>
+                        <Input
+                            id="fin-politicas-url"
+                            v-model="form.politicas_url"
+                            :invalid="Boolean(form.errors.politicas_url)"
+                            type="url"
+                            placeholder="https://banco.com/credito-automotriz/politicas"
+                        />
+                        <p class="text-[11px] text-muted-foreground">
+                            Opcional. Si queda vacía, la IA buscará automáticamente las políticas de esta financiera al evaluar créditos.
+                        </p>
+                        <FormFieldError :message="form.errors.politicas_url" />
+
+                        <div>
+                            <Label for="fin-politicas-resumen">Resumen de políticas para IA (opcional)</Label>
+                            <textarea
+                                id="fin-politicas-resumen"
+                                v-model="form.politicas_resumen"
+                                rows="3"
+                                placeholder="Se llena automáticamente al sincronizar o puedes escribirlo manualmente."
+                                class="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2 text-xs"
+                            />
+                            <FormFieldError :message="form.errors.politicas_resumen" />
+                        </div>
+                    </div>
+
+                    <div>
+                        <Label for="fin-contacto">Contacto</Label>
+                        <Input id="fin-contacto" v-model="form.contacto" class="mt-1.5" />
+                        <FormFieldError :message="form.errors.contacto" />
+                    </div>
+                    <div>
+                        <Label for="fin-notas">Notas</Label>
+                        <textarea id="fin-notas" v-model="form.notas" rows="2" class="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm" />
+                        <FormFieldError :message="form.errors.notas" />
+                    </div>
                     <label class="flex items-center gap-2 text-sm"><input v-model="form.destacado" type="checkbox" /> Destacada</label>
                     <label class="flex items-center gap-2 text-sm"><input v-model="form.activo" type="checkbox" /> Activa</label>
                 </div>
                 <div class="mt-5 flex gap-2">
-                    <Button type="submit">{{ editingId ? 'Guardar' : 'Crear' }}</Button>
-                    <Button v-if="editingId" type="button" variant="ghost" @click="reset">Cancelar</Button>
+                    <Button type="submit" :disabled="form.processing">
+                        <Loader2 v-if="form.processing" class="h-4 w-4 animate-spin" />
+                        {{ editingId ? 'Guardar cambios' : 'Crear financiera' }}
+                    </Button>
+                    <Button v-if="editingId" type="button" variant="ghost" :disabled="form.processing" @click="reset">Cancelar</Button>
                 </div>
             </form>
 
             <div class="overflow-x-auto rounded-2xl border border-border bg-card/50">
-                <table class="w-full min-w-[700px] text-sm">
+                <table class="w-full min-w-[820px] text-sm">
                     <thead class="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
-                        <tr><th class="p-4">Financiera</th><th class="p-4">Tipo</th><th class="p-4">Tasa</th><th class="p-4">Plazo</th><th class="p-4">Activa</th><th class="p-4 text-right">Acciones</th></tr>
+                        <tr>
+                            <th class="p-4">Financiera</th>
+                            <th class="p-4">Tipo</th>
+                            <th class="p-4">Tasa</th>
+                            <th class="p-4">Plazo</th>
+                            <th class="p-4">Políticas IA</th>
+                            <th class="p-4">Activa</th>
+                            <th class="p-4 text-right">Acciones</th>
+                        </tr>
                     </thead>
                     <tbody class="divide-y divide-border">
                         <tr v-for="item in financieras" :key="item.id">
@@ -178,9 +380,45 @@ const destroy = (item: FinancieraItem) => {
                             <td class="p-4 text-muted-foreground">{{ item.tipo }}</td>
                             <td class="p-4 text-muted-foreground">{{ item.tasa_min ?? '—' }}% – {{ item.tasa_max ?? '—' }}%</td>
                             <td class="p-4 text-muted-foreground">{{ item.plazo_max ?? '—' }} meses</td>
-                            <td class="p-4"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase" :class="item.activo ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'">{{ item.activo ? 'Activa' : 'Inactiva' }}</span></td>
+                            <td class="p-4">
+                                <div class="flex flex-col items-start gap-1">
+                                    <a
+                                        v-if="item.politicas_url"
+                                        :href="item.politicas_url"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                                    >
+                                        Ver URL <ExternalLink class="h-3 w-3" />
+                                    </a>
+                                    <span
+                                        class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase"
+                                        :class="item.politicas_resumen ? 'bg-emerald-500/10 text-emerald-500' : 'bg-muted text-muted-foreground'"
+                                    >
+                                        {{ item.politicas_resumen ? 'Resumen listo' : 'Auto IA' }}
+                                    </span>
+                                </div>
+                            </td>
+                            <td class="p-4">
+                                <span
+                                    class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase"
+                                    :class="item.activo ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'"
+                                >
+                                    {{ item.activo ? 'Activa' : 'Inactiva' }}
+                                </span>
+                            </td>
                             <td class="p-4">
                                 <div class="flex justify-end gap-1">
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        :title="item.politicas_url ? 'Leer políticas desde URL' : 'Buscar políticas con IA'"
+                                        :disabled="syncingId === item.id"
+                                        @click="syncPolicies(item)"
+                                    >
+                                        <Loader2 v-if="syncingId === item.id" class="h-4 w-4 animate-spin text-primary" />
+                                        <RefreshCw v-else class="h-4 w-4 text-primary" />
+                                    </Button>
                                     <Button variant="ghost" size="sm" @click="edit(item)"><Pencil class="h-4 w-4" /></Button>
                                     <Button variant="ghost" size="sm" class="text-destructive" @click="destroy(item)"><Trash2 class="h-4 w-4" /></Button>
                                 </div>

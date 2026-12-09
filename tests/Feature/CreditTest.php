@@ -9,7 +9,10 @@ use App\Models\User;
 use App\Services\CreditOfferService;
 use App\Services\CreditScoringService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 
@@ -441,4 +444,109 @@ it('redirects back to the credit flow after login and registration while blockin
         'password_confirmation' => 'Password123!',
         'terms' => true,
     ])->assertRedirect('/credito');
+});
+
+it('searches financiera policies automatically with ai when politicas_url is empty and includes them in evaluation', function () {
+    Cache::flush();
+    config()->set('services.openai.key', 'test-openai');
+    config()->set('services.firecrawl.key', 'test-firecrawl');
+
+    $financiera = Financiera::query()->create([
+        'slug' => 'banco-ia-sin-url',
+        'nombre' => 'Banco IA Auto',
+        'tipo' => 'banco',
+        'vehicle_condition' => 'any',
+        'max_vehicle_age' => 10,
+        'requires_membership' => false,
+        'tasa_min' => 12.5,
+        'tasa_max' => 16.5,
+        'cat_min' => 14.5,
+        'cat_max' => 19.5,
+        'enganche_pct' => 15,
+        'plazo_max' => 60,
+        'score_min' => 550,
+        'destacado' => true,
+        'orden' => 1,
+        'activo' => true,
+        'politicas_url' => null,
+        'politicas_resumen' => null,
+    ]);
+
+    $capturedEvaluationPrompt = '';
+
+    Http::fake(function (HttpClientRequest $request) use (&$capturedEvaluationPrompt) {
+        if (str_contains($request->url(), 'api.firecrawl.dev/v2/search')) {
+            return Http::response([
+                'data' => [
+                    'web' => [[
+                        'url' => 'https://bancoia.mx/credito-auto/politicas',
+                        'markdown' => 'Política oficial: edad 21 a 69 años, ingresos mínimos de 15,000 MXN y seguro cobertura amplia.',
+                    ]],
+                ],
+            ]);
+        }
+
+        if (str_contains($request->url(), 'api.openai.com/v1/chat/completions')) {
+            $body = $request->data();
+            $system = (string) data_get($body, 'messages.0.content', '');
+
+            if (str_contains($system, 'Extrae y resume')) {
+                return Http::response([
+                    'choices' => [[
+                        'message' => [
+                            'content' => 'Edad 21-69 años, ingresos mínimos $15,000 MXN y seguro cobertura amplia.',
+                        ],
+                    ]],
+                ]);
+            }
+
+            $capturedEvaluationPrompt = (string) data_get($body, 'messages.1.content', '');
+
+            return Http::response([
+                'choices' => [[
+                    'message' => [
+                        'content' => json_encode([
+                            'resumenEjecutivo' => 'Tu perfil cumple las políticas vigentes de Banco IA Auto.',
+                            'recomendaciones' => [
+                                'Mantén seguro cobertura amplia según la política de Banco IA Auto.',
+                                'Revisa tu comprobante de ingresos de los últimos 3 meses.',
+                                'Considera 48 meses para optimizar el costo total.',
+                            ],
+                        ], JSON_UNESCAPED_UNICODE),
+                    ],
+                ]],
+            ]);
+        }
+
+        return Http::response('', 200);
+    });
+
+    $response = $this->postJson('/api/credito/evaluar', [
+        'auto' => [
+            'marca' => 'Toyota',
+            'modelo' => 'Corolla',
+            'anio' => 2023,
+            'precio' => 350000,
+            'km' => 20000,
+            'tipo' => 'seminuevo',
+        ],
+        'perfil' => [
+            'ingresoMensual' => 45000,
+            'enganche' => 70000,
+            'plazoMeses' => 48,
+            'historialBuro' => 'excelente',
+            'tipoEmpleo' => 'fijo',
+            'antiguedadLaboralAnios' => 4,
+            'deudasMensuales' => 2000,
+            'edad' => 34,
+        ],
+    ])->assertOk();
+
+    $response
+        ->assertJsonPath('resumenEjecutivo', 'Tu perfil cumple las políticas vigentes de Banco IA Auto.')
+        ->assertJsonPath('opcionesRecomendadas.0.politicasUrl', 'https://bancoia.mx/credito-auto/politicas');
+
+    expect($capturedEvaluationPrompt)->toContain('seguro cobertura amplia')
+        ->and($financiera->fresh()->politicas_url)->toBe('https://bancoia.mx/credito-auto/politicas')
+        ->and($financiera->fresh()->politicas_resumen)->toContain('Edad 21-69');
 });

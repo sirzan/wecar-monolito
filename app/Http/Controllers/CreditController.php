@@ -246,7 +246,11 @@ class CreditController extends Controller
         ]);
 
         return response()->json(
-            $this->evaluation->evaluate($validated['auto'], $validated['perfil']),
+            $this->evaluation->evaluate(
+                $validated['auto'],
+                $validated['perfil'],
+                $this->memberships->isSubscribed($request->user()),
+            ),
         );
     }
 

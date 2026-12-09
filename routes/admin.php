@@ -66,8 +66,9 @@ Route::middleware(['auth', 'verified', 'role:superadmin|manager|viewer', 'admin.
 
     Route::get('/financieras', [FinancieraController::class, 'index'])->name('financieras');
     Route::post('/financieras', [FinancieraController::class, 'store'])->name('financieras.store');
-    Route::patch('/financieras/{financiera}', [FinancieraController::class, 'update'])->name('financieras.update');
-    Route::delete('/financieras/{financiera}', [FinancieraController::class, 'destroy'])->name('financieras.destroy');
+    Route::patch('/financieras/{financiera:id}', [FinancieraController::class, 'update'])->name('financieras.update');
+    Route::delete('/financieras/{financiera:id}', [FinancieraController::class, 'destroy'])->name('financieras.destroy');
+    Route::post('/financieras/{financiera:id}/sync-politicas', [FinancieraController::class, 'syncPolicies'])->name('financieras.sync-policies');
 
     Route::get('/publicidad', [AdvertisementController::class, 'index'])->name('advertisements');
     Route::post('/publicidad', [AdvertisementController::class, 'store'])->name('advertisements.store');
@@ -76,6 +77,7 @@ Route::middleware(['auth', 'verified', 'role:superadmin|manager|viewer', 'admin.
 
     Route::get('/configuracion', [SettingController::class, 'index'])->name('settings');
     Route::patch('/configuracion', [SettingController::class, 'update'])->name('settings.update');
+    Route::post('/configuracion/notificaciones/prueba', [SettingController::class, 'sendTestNotification'])->name('settings.notifications.test');
 
     Route::get('/creditos', [CreditController::class, 'index'])->name('credits');
     Route::get('/creditos/{application}', [CreditController::class, 'show'])->name('credits.show');

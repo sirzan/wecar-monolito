@@ -1,0 +1,350 @@
+import { computed, onMounted, ref, watch } from 'vue';
+import { usePage } from '@inertiajs/vue3';
+
+export interface AssistantCarCard {
+    kind: 'local' | 'external';
+    id: string;
+    slug: string;
+    title: string;
+    brand?: string | null;
+    model?: string | null;
+    year?: number | null;
+    price?: number | null;
+    km?: number | null;
+    location?: string | null;
+    image?: string | null;
+    platformName: string;
+    platformColor: string;
+    platformInitials: string;
+    url: string;
+}
+
+export interface AssistantFinancingOffer {
+    nombre: string;
+    tipo: string;
+    elegible: boolean;
+    mensualidad: number;
+    tasa: number;
+    cat: number;
+    plazoEfectivo: number;
+    probabilidadAprobacion: number;
+    motivo?: string | null;
+    politicasUrl?: string | null;
+    politicasResumen?: string | null;
+}
+
+export interface AssistantFinancingSummary {
+    vehicleLabel: string;
+    price: number;
+    downPayment: number;
+    downPaymentPct: number;
+    financedAmount: number;
+    termMonths: number;
+    serviceFee: number;
+    estimatedMonthly: number;
+    score: number;
+    riskLevel: string;
+    isEstimate: boolean;
+    eligibleCount: number;
+    totalFinancieras: number;
+    creditUrl: string;
+    topOffers: AssistantFinancingOffer[];
+}
+
+export interface AssistantMessage {
+    id: string;
+    role: 'user' | 'assistant';
+    content: string;
+    cars?: AssistantCarCard[];
+    financing?: AssistantFinancingSummary | null;
+    quickReplies?: string[];
+    catalogUrl?: string | null;
+    createdAt: number;
+}
+
+interface AssistantPageContext {
+    path: string;
+    car_slug?: string;
+    car_kind?: 'local' | 'external';
+    car_title?: string;
+    car_price?: number;
+    car_year?: number;
+    car_brand?: string;
+    car_model?: string;
+}
+
+interface AssistantApiResponse {
+    reply: string;
+    cars?: AssistantCarCard[];
+    financing?: AssistantFinancingSummary | null;
+    quickReplies?: string[];
+    catalogUrl?: string | null;
+    source?: 'ai' | 'fallback';
+}
+
+const STORAGE_KEY = 'wecar:assistant-chat:v1';
+const MAX_STORED_MESSAGES = 20;
+const MAX_API_HISTORY = 12;
+
+function getCsrfToken(): string {
+    if (typeof document === 'undefined') {
+        return '';
+    }
+
+    return document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+}
+
+function createMessageId(prefix: string): string {
+    return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function readStoredMessages(): AssistantMessage[] {
+    if (typeof window === 'undefined') {
+        return [];
+    }
+
+    try {
+        const raw = window.sessionStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+            return [];
+        }
+
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) {
+            return [];
+        }
+
+        return parsed
+            .filter(
+                (item): item is AssistantMessage =>
+                    item &&
+                    typeof item === 'object' &&
+                    (item.role === 'user' || item.role === 'assistant') &&
+                    typeof item.content === 'string' &&
+                    item.content.trim().length > 0,
+            )
+            .slice(-MAX_STORED_MESSAGES);
+    } catch {
+        return [];
+    }
+}
+
+function persistMessages(list: AssistantMessage[]): void {
+    if (typeof window === 'undefined') {
+        return;
+    }
+
+    try {
+        window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(-MAX_STORED_MESSAGES)));
+    } catch {
+        // Ignorar errores de cuota de almacenamiento
+    }
+}
+
+export function useAssistantChat() {
+    const page = usePage<Record<string, unknown>>();
+    const isOpen = ref(false);
+    const messages = ref<AssistantMessage[]>([]);
+    const loading = ref(false);
+    const error = ref<string | null>(null);
+    const hydrated = ref(false);
+
+    onMounted(() => {
+        messages.value = readStoredMessages();
+        hydrated.value = true;
+    });
+
+    watch(
+        messages,
+        (next) => {
+            if (hydrated.value) {
+                persistMessages(next);
+            }
+        },
+        { deep: true },
+    );
+
+    const pageContext = computed<AssistantPageContext>(() => {
+        const rawUrl = typeof page.url === 'string' ? page.url : '/';
+        const path = rawUrl.split('?')[0] || '/';
+        const context: AssistantPageContext = { path };
+
+        const carProp = page.props.car as Record<string, unknown> | undefined;
+        if (carProp && typeof carProp === 'object' && typeof carProp.slug === 'string' && carProp.slug.length > 0) {
+            const isExternal = Boolean(page.props.external) || path.startsWith('/auto-externo');
+            context.car_slug = carProp.slug;
+            context.car_kind = isExternal ? 'external' : 'local';
+
+            if (typeof carProp.title === 'string' && carProp.title.length > 0) {
+                context.car_title = carProp.title;
+            }
+            if (typeof carProp.price === 'number' && carProp.price > 0) {
+                context.car_price = carProp.price;
+            }
+            if (typeof carProp.year === 'number' && carProp.year >= 1990) {
+                context.car_year = carProp.year;
+            }
+            if (typeof carProp.brand === 'string' && carProp.brand.length > 0) {
+                context.car_brand = carProp.brand;
+            }
+            if (typeof carProp.model === 'string' && carProp.model.length > 0) {
+                context.car_model = carProp.model;
+            }
+        }
+
+        return context;
+    });
+
+    const initialQuickReplies = computed<string[]>(() => {
+        if (pageContext.value.car_slug) {
+            return [
+                'Cotizar crédito para este auto',
+                '¿Qué enganche mínimo piden para este año?',
+                'Buscar autos similares más económicos',
+            ];
+        }
+
+        if (pageContext.value.path.startsWith('/credito')) {
+            return [
+                'Simular crédito de $320,000 con 20% de enganche',
+                '¿Qué financieras aceptan autos 2018?',
+                '¿Qué requisitos piden los bancos?',
+            ];
+        }
+
+        return [
+            'Busco SUV automática hasta $400,000',
+            'Simular crédito con $60,000 de enganche',
+            '¿Qué financieras aceptan autos 2018?',
+            'Ver sedanes recientes en Monterrey o CDMX',
+        ];
+    });
+
+    function open(): void {
+        isOpen.value = true;
+    }
+
+    function close(): void {
+        isOpen.value = false;
+    }
+
+    function toggle(): void {
+        isOpen.value = !isOpen.value;
+    }
+
+    function resetConversation(): void {
+        messages.value = [];
+        error.value = null;
+
+        if (typeof window !== 'undefined') {
+            try {
+                window.sessionStorage.removeItem(STORAGE_KEY);
+            } catch {
+                // noop
+            }
+        }
+    }
+
+    async function sendMessage(rawText: string): Promise<void> {
+        const text = rawText.trim().slice(0, 600);
+        if (!text || loading.value) {
+            return;
+        }
+
+        error.value = null;
+        if (!isOpen.value) {
+            isOpen.value = true;
+        }
+
+        const userMsg: AssistantMessage = {
+            id: createMessageId('u'),
+            role: 'user',
+            content: text,
+            createdAt: Date.now(),
+        };
+
+        messages.value = [...messages.value, userMsg].slice(-MAX_STORED_MESSAGES);
+        loading.value = true;
+
+        try {
+            const payloadMessages = messages.value.slice(-MAX_API_HISTORY).map((item) => ({
+                role: item.role,
+                content: item.content,
+            }));
+
+            const response = await fetch('/api/assistant/chat', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': getCsrfToken(),
+                },
+                body: JSON.stringify({
+                    messages: payloadMessages,
+                    context: pageContext.value,
+                }),
+            });
+
+            if (response.status === 429) {
+                throw new Error('Has enviado varios mensajes muy rápido. Espera unos segundos e intenta de nuevo.');
+            }
+
+            if (!response.ok) {
+                const body = await response.json().catch(() => ({}));
+                throw new Error(
+                    typeof body?.message === 'string' && body.message.length > 0
+                        ? body.message
+                        : 'No pude procesar tu mensaje en este momento. Intenta de nuevo.',
+                );
+            }
+
+            const data = (await response.json()) as AssistantApiResponse;
+
+            const assistantMsg: AssistantMessage = {
+                id: createMessageId('a'),
+                role: 'assistant',
+                content: data.reply || 'Aquí tienes la información solicitada.',
+                cars: Array.isArray(data.cars) ? data.cars : [],
+                financing: data.financing ?? null,
+                quickReplies: Array.isArray(data.quickReplies) ? data.quickReplies : [],
+                catalogUrl: typeof data.catalogUrl === 'string' ? data.catalogUrl : null,
+                createdAt: Date.now(),
+            };
+
+            messages.value = [...messages.value, assistantMsg].slice(-MAX_STORED_MESSAGES);
+        } catch (err) {
+            error.value = err instanceof Error ? err.message : 'Ocurrió un error al conectar con WeCar IA.';
+        } finally {
+            loading.value = false;
+        }
+    }
+
+    async function askToFinanceCar(car: AssistantCarCard): Promise<void> {
+        const parts = [`Cotiza el crédito para ${car.title}`];
+        if (car.price && car.price > 0) {
+            parts.push(`de $${Math.round(car.price).toLocaleString('es-MX')} MXN`);
+        }
+        if (car.year) {
+            parts.push(`año ${car.year}`);
+        }
+        parts.push('con 20% de enganche a 48 meses');
+
+        await sendMessage(parts.join(' '));
+    }
+
+    return {
+        isOpen,
+        messages,
+        loading,
+        error,
+        pageContext,
+        initialQuickReplies,
+        open,
+        close,
+        toggle,
+        resetConversation,
+        sendMessage,
+        askToFinanceCar,
+    };
+}

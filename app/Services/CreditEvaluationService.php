@@ -13,6 +13,7 @@ class CreditEvaluationService
     public function __construct(
         private readonly CreditScoringService $scoring,
         private readonly CreditOfferService $offers,
+        private readonly FinancieraPolicyService $policies,
     ) {}
 
     /**
@@ -20,11 +21,12 @@ class CreditEvaluationService
      * @param  array<string, mixed>  $profile
      * @return array<string, mixed>
      */
-    public function evaluate(array $auto, array $profile): array
+    public function evaluate(array $auto, array $profile, bool $hasMembership = false): array
     {
-        $cacheKey = 'credit-evaluation:v2:'.md5(json_encode([$auto, $profile]));
+        $catalogVersion = $this->policies->catalogVersion();
+        $cacheKey = 'credit-evaluation:v3:'.$catalogVersion.':'.md5(json_encode([$auto, $profile, $hasMembership]));
 
-        return Cache::remember($cacheKey, 3600, function () use ($auto, $profile) {
+        return Cache::remember($cacheKey, 3600, function () use ($auto, $profile, $hasMembership) {
             $financieras = Financiera::query()
                 ->where('activo', true)
                 ->orderBy('orden')
@@ -36,7 +38,7 @@ class CreditEvaluationService
 
             $input = $this->input($auto, $profile);
             $scoring = $this->scoring->calculate($input);
-            $allOffers = $this->offers->generate($input, $scoring['score'], $financieras);
+            $allOffers = $this->offers->generate($input, $scoring['score'], $financieras, $hasMembership);
 
             $purchaseOffers = collect($allOffers)
                 ->reject(fn (array $offer) => ($offer['tipo'] ?? null) === 'prendaria')
@@ -46,13 +48,41 @@ class CreditEvaluationService
                 ->filter(fn (array $offer) => ($offer['tipo'] ?? null) === 'prendaria')
                 ->values();
 
+            $apiKey = (string) config('services.openai.key');
+
+            if ($apiKey !== '') {
+                $topSlugs = $purchaseOffers
+                    ->filter(fn (array $offer) => (bool) ($offer['elegible'] ?? false))
+                    ->take(3)
+                    ->pluck('slug')
+                    ->all();
+
+                if ($topSlugs !== []) {
+                    $topModels = $financieras
+                        ->filter(fn (Financiera $item) => $item->exists && in_array($item->slug, $topSlugs, true))
+                        ->values();
+
+                    $this->policies->ensurePoliciesForEvaluation($topModels, 3);
+
+                    $policiesBySlug = $topModels->keyBy('slug');
+                    $purchaseOffers = $purchaseOffers->map(function (array $offer) use ($policiesBySlug): array {
+                        $model = $policiesBySlug->get($offer['slug']);
+
+                        if ($model instanceof Financiera) {
+                            $offer['politicas_url'] = $model->politicas_url;
+                            $offer['politicas_resumen'] = $model->politicas_resumen;
+                        }
+
+                        return $offer;
+                    });
+                }
+            }
+
             $result = $this->result($auto, $profile, $input, $scoring, $purchaseOffers, $pawnOffers);
 
-            $apiKey = config('services.openai.key');
-
-            if ($apiKey) {
+            if ($apiKey !== '') {
                 try {
-                    $narrative = $this->narrativeWithOpenAi($auto, $profile, $purchaseOffers, (string) $apiKey);
+                    $narrative = $this->narrativeWithOpenAi($auto, $profile, $purchaseOffers, $apiKey);
 
                     if ($narrative !== null) {
                         $result['resumenEjecutivo'] = $narrative['resumenEjecutivo'];
@@ -164,6 +194,8 @@ class CreditEvaluationService
             'aplica_para' => $offer['aplica_para'],
             'contacto' => $offer['contacto'],
             'notas' => $offer['notas'],
+            'politicasUrl' => $offer['politicas_url'] ?? null,
+            'politicasResumen' => $offer['politicas_resumen'] ?? null,
             'califica' => $offer['elegible'],
             'probabilidadAprobacion' => $offer['aprobacion'],
             'tasa' => $offer['tasa'],
@@ -195,6 +227,12 @@ class CreditEvaluationService
             'tasa' => $offer['tasa'],
             'mensualidad' => $offer['mensualidad'],
             'motivo' => $offer['motivo'],
+            'aplica_para' => $offer['aplica_para'] ?? null,
+            'notas' => $offer['notas'] ?? null,
+            'politicas_url' => $offer['politicas_url'] ?? null,
+            'politicas_resumen' => filled($offer['politicas_resumen'] ?? null)
+                ? Str::limit((string) $offer['politicas_resumen'], 500, '…')
+                : null,
         ])->values()->all();
 
         $response = Http::withToken($apiKey)
@@ -206,7 +244,7 @@ class CreditEvaluationService
                 'messages' => [
                     [
                         'role' => 'system',
-                        'content' => 'Eres un asesor de crédito automotriz en México. Redacta un resumen ejecutivo breve y 3 recomendaciones accionables para el cliente. NO calcules ni cambies tasas, CAT, elegibilidad, mensualidades o plazos: esos datos ya fueron calculados por el servidor. Devuelve SOLO JSON con resumenEjecutivo (string) y recomendaciones (array de strings).',
+                        'content' => 'Eres un asesor de crédito automotriz en México. Redacta un resumen ejecutivo breve y 3 recomendaciones accionables para el cliente tomando en cuenta las políticas de las financieras (politicas_resumen y politicas_url). Si una financiera no trae politicas_resumen ni politicas_url, complementa con las políticas públicas habituales de esa institución en México indicando cuando es referencial. NO calcules ni cambies tasas, CAT, elegibilidad, mensualidades o plazos: esos datos ya fueron calculados por el servidor. Devuelve SOLO JSON con resumenEjecutivo (string) y recomendaciones (array de strings).',
                     ],
                     [
                         'role' => 'user',

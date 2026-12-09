@@ -347,3 +347,57 @@ it('parses natural language smart search into filters that work on both local an
         ->assertJsonPath('filters.max_price', '350000')
         ->assertJsonPath('filters.city', 'Monterrey');
 });
+
+it('paginates unified internal and stored external cars across pages on comprar', function () {
+    $this->seed();
+    makeCar();
+
+    for ($i = 1; $i <= 30; $i++) {
+        ExternalListing::query()->create([
+            'external_id' => sprintf('ext-paginated-%02d', $i),
+            'source' => 'kavak',
+            'source_url' => 'https://www.kavak.com/mx/usado/toyota-corolla-paginado-'.$i,
+            'slug' => '2022-toyota-corolla-paginado-'.$i,
+            'title' => 'Toyota Corolla Paginado '.$i,
+            'make' => 'toyota',
+            'model' => 'corolla',
+            'year' => 2022,
+            'price' => 250000 + ($i * 1000),
+            'mileage' => 20000 + ($i * 500),
+            'location' => 'Monterrey',
+            'images' => ['https://cdn.kavak.services/corolla-'.$i.'.jpg'],
+            'last_seen_at' => now()->subMinutes(40 - $i),
+        ]);
+    }
+
+    // Página 1: 1 auto local + 23 externos = 24 por página, 31 totales => 2 páginas
+    $this->get('/comprar')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Public/Comprar')
+            ->has('cars.data', 1)
+            ->has('externalCars', 23)
+            ->where('externalTotal', 30)
+            ->where('cars.meta.total', 1)
+            ->where('cars.meta.current_page', 1)
+            ->where('cars.meta.last_page', 2)
+            ->where('pagination.current_page', 1)
+            ->where('pagination.last_page', 2)
+            ->where('pagination.total', 31)
+            ->where('externalCars.0.id', 'ext-paginated-30')
+        );
+
+    // Página 2: 0 locales + los 7 externos restantes (offset 23)
+    $this->get('/comprar?page=2')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Public/Comprar')
+            ->has('cars.data', 0)
+            ->has('externalCars', 7)
+            ->where('externalTotal', 30)
+            ->where('pagination.current_page', 2)
+            ->where('pagination.last_page', 2)
+            ->where('pagination.total', 31)
+            ->where('externalCars.0.id', 'ext-paginated-07')
+        );
+});

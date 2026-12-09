@@ -9,6 +9,7 @@ import {
     ChevronLeft,
     ChevronRight,
     ChevronDown,
+    ExternalLink,
     FileText,
     Loader2,
     ShieldCheck,
@@ -212,7 +213,7 @@ const {
     load: fetchVersions,
     scheduleLoad: scheduleVersionsLoad,
     reset: resetVersions,
-} = useCarVersions({ fast: true, debounceMs: 150 });
+} = useCarVersions({ fast: false, debounceMs: 250 });
 
 const versionOptions = computed(() => {
     const list = [...fetchedVersions.value];
@@ -229,6 +230,10 @@ const hasPreselectedVehicle = computed(() =>
     Boolean(profile.brand.trim() && profile.model.trim() && profile.year),
 );
 
+const shouldLoadCarVersions = computed(() =>
+    Boolean(props.open && ((!props.car && editingVehicle.value) || (props.car && !props.car.version))),
+);
+
 const vehicleSummaryTitle = computed(() => {
     if (props.car?.title) {
         return props.car.title;
@@ -240,7 +245,7 @@ const vehicleSummaryTitle = computed(() => {
 });
 
 const loadVersions = async (force = false) => {
-    if (!props.open || props.car || !editingVehicle.value) {
+    if (!shouldLoadCarVersions.value) {
         return;
     }
 
@@ -255,15 +260,18 @@ const loadVersions = async (force = false) => {
 };
 
 watch(
-    () => [profile.brandId, profile.modelId, profile.year],
+    () => [profile.brandId, profile.modelId, profile.brand, profile.model, profile.year],
     (value, oldValue) => {
-        if (isHydrating.value || !props.open || props.car || !editingVehicle.value) {
+        if (isHydrating.value || !shouldLoadCarVersions.value) {
             return;
         }
 
-        if (oldValue && (value[0] !== oldValue[0] || value[1] !== oldValue[1] || value[2] !== oldValue[2])) {
-            profile.version = '';
-            profile.versionId = '';
+        if (
+            oldValue
+            && (value[0] !== oldValue[0] || value[1] !== oldValue[1] || value[2] !== oldValue[2] || value[3] !== oldValue[3] || value[4] !== oldValue[4])
+        ) {
+            profile.version = props.car?.version ?? '';
+            profile.versionId = props.car?.version_id ?? '';
         }
 
         scheduleVersionsLoad({
@@ -715,7 +723,7 @@ watch(
         step.value = 2;
         isHydrating.value = false;
 
-        if (editingVehicle.value && !props.car) {
+        if (shouldLoadCarVersions.value) {
             void loadVersions();
         }
     },
@@ -1395,6 +1403,31 @@ const submit = async () => {
                                 </div>
                             </template>
 
+                            <div v-if="props.car && !props.car.version" class="sm:col-span-2">
+                                <Label for="car-version">Versión (opcional)</Label>
+                                <select
+                                    id="car-version"
+                                    v-model="profile.version"
+                                    :disabled="versionsLoading && versionOptions.length === 0"
+                                    class="mt-1.5 h-10 w-full rounded-md border border-input bg-background field-select pl-3 pr-10 text-sm disabled:opacity-50"
+                                >
+                                    <option value="">
+                                        {{ versionsLoading ? 'Buscando versiones…' : versionOptions.length ? 'Sin especificar (opcional)' : 'Sin versiones disponibles (opcional)' }}
+                                    </option>
+                                    <option v-for="version in versionOptions" :key="version.id" :value="version.name">{{ version.name }}</option>
+                                </select>
+                                <p v-if="versionsError" class="mt-1 text-[11px] font-semibold text-destructive">{{ versionsError }}</p>
+                                <p v-else-if="!versionsLoading && versionOptions.length === 0" class="mt-1 text-[11px] text-muted-foreground">Campo opcional: puedes continuar sin seleccionar versión.</p>
+                                <button
+                                    v-if="!versionsLoading && versionOptions.length === 0 && (profile.modelId || (profile.brand && profile.model)) && profile.year"
+                                    type="button"
+                                    class="mt-1 text-[11px] font-bold text-primary hover:underline"
+                                    @click="loadVersions(true)"
+                                >
+                                    Reintentar búsqueda
+                                </button>
+                            </div>
+
                             <template v-if="!props.car && editingVehicle">
                                 <div>
                                     <Label for="brand">Marca *</Label>
@@ -1479,6 +1512,15 @@ const submit = async () => {
                                             <p class="mt-1 text-lg font-black text-secondary sm:text-xl">{{ approvedVisibleCount }} de {{ visibleOffers.length }}</p>
                                         </div>
                                     </div>
+                                    <div v-if="evaluation?.resumenEjecutivo" class="mt-4 border-t border-primary/15 pt-4 text-xs leading-relaxed text-secondary">
+                                        <p class="font-semibold">{{ evaluation.resumenEjecutivo }}</p>
+                                        <ul v-if="evaluation.recomendaciones?.length" class="mt-2 space-y-1 text-muted-foreground">
+                                            <li v-for="(tip, idx) in evaluation.recomendaciones.slice(0, 3)" :key="idx" class="flex items-start gap-1.5">
+                                                <span class="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-primary" />
+                                                <span>{{ tip }}</span>
+                                            </li>
+                                        </ul>
+                                    </div>
                                 </div>
 
                                 <p class="text-sm text-muted-foreground">
@@ -1549,6 +1591,18 @@ const submit = async () => {
                                                 <AlertCircle class="h-3.5 w-3.5" /> No elegible
                                             </span>
                                         </button>
+
+                                        <div v-if="offer.politicasUrl" class="mt-3 flex justify-end border-t border-border/60 pt-2.5">
+                                            <a
+                                                :href="offer.politicasUrl"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                class="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
+                                                @click.stop
+                                            >
+                                                Ver políticas de la financiera <ExternalLink class="h-3 w-3" />
+                                            </a>
+                                        </div>
                                     </article>
                                 </div>
 

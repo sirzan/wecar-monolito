@@ -147,3 +147,25 @@ it('returns external cards with the canonical detail url', function () {
             ->where('externalCars.0.url', fn ($url) => is_string($url) && str_contains($url, '/auto-externo/'))
         );
 });
+
+it('resolves catalog brand, model and extracted version on external car detail pages', function () {
+    $listing = externalListing([
+        'external_id' => 'extver12345678901234567890123456',
+        'slug' => '2022-toyota-corolla-le-cvt-extver',
+        'title' => 'Toyota Corolla 2022 1.8 LE CVT',
+        'make' => 'toyota',
+        'model' => 'corolla-le-cvt',
+        'year' => 2022,
+    ]);
+
+    $this->get(route('external.detail', $listing->slug))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Public/AutoDetalle')
+            ->where('car.brand', 'Toyota')
+            ->where('car.model', 'Corolla')
+            ->where('car.brand_id', fn ($id) => is_string($id) && $id !== '')
+            ->where('car.model_id', fn ($id) => is_string($id) && $id !== '')
+            ->where('car.version', '1.8 LE CVT')
+        );
+});

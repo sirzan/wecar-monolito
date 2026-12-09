@@ -459,7 +459,7 @@ watch(
     { deep: true },
 );
 
-const loadVersions = async () => {
+const loadVersions = async (force = false) => {
     if (!form.model_id || !form.year) {
         versions.value = [];
         form.version_id = '';
@@ -475,6 +475,9 @@ const loadVersions = async () => {
             brand_id: form.brand_id,
             year: String(form.year),
         });
+        if (force) {
+            params.set('refresh', '1');
+        }
         const response = await fetch(`/api/car-versions?${params.toString()}`, {
             headers: { Accept: 'application/json' },
         });
@@ -776,7 +779,7 @@ const goBack = () => {
                                 v-if="!versionsLoading && versions.length === 0 && form.model_id"
                                 type="button"
                                 class="mt-1 text-[11px] font-bold text-primary hover:underline"
-                                @click="loadVersions"
+                                @click="loadVersions(true)"
                             >
                                 Reintentar
                             </button>
