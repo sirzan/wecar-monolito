@@ -143,6 +143,7 @@ it('publishes an admin car and returns to the admin list', function () {
         'body' => 'Sedán',
         'color' => 'Blanco',
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'plan_key' => $plan->key_name,
         'images' => [UploadedFile::fake()->image('carro.jpg')],
     ]);

@@ -37,6 +37,7 @@ function priceCar(CarModel $model, int $price, int $year = 2022, string $status 
         'km' => 45000,
         'price' => $price,
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'description' => 'Auto para prueba de precio.',
         'is_published' => $published,
         'published_at' => now(),

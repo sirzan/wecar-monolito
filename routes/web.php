@@ -34,7 +34,7 @@ Route::get('/auto/{car}', [PublicController::class, 'autoShow'])->name('autos.sh
 Route::get('/comparar', [PublicController::class, 'comparar'])->name('comparar');
 Route::get('/vende', [PublicController::class, 'vende'])->name('vende');
 Route::post('/vende', [VendeController::class, 'store'])
-    ->middleware(['auth', 'verified'])
+    ->middleware(['auth', 'trade.verified'])
     ->name('vende.store');
 
 Route::get('/registro', [RegisteredUserController::class, 'create'])
@@ -64,7 +64,7 @@ Route::get('/terminos', [PublicController::class, 'terminos'])->name('terminos')
 Route::get('/privacidad', [PublicController::class, 'privacidad'])->name('privacidad');
 Route::get('/agencia/{slug}', [PublicController::class, 'agencia'])->name('agencia.show');
 
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::middleware(['auth'])->group(function () {
     Route::get('/checkout/{subscription}', [CheckoutController::class, 'show'])->name('checkout.show');
     Route::post('/checkout/{subscription}/pay', [CheckoutController::class, 'pay'])->name('checkout.pay');
     Route::get('/checkout/{subscription}/stripe/success', [CheckoutController::class, 'stripeSuccess'])->name('checkout.stripe.success');
@@ -76,7 +76,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/api/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
     Route::get('/api/credito/documentos', [CreditController::class, 'documents'])->name('credit.documents');
     Route::post('/api/credito/documentos', [CreditController::class, 'uploadDocument'])->name('credit.documents.store');
-    Route::post('/api/credito/solicitudes', [CreditController::class, 'submit'])->middleware('throttle:10,1')->name('credit.apply');
+    Route::post('/api/credito/solicitudes', [CreditController::class, 'submit'])->middleware(['trade.verified', 'throttle:10,1'])->name('credit.apply');
+    Route::get('/credito/solicitudes/{application}/cotizacion/pdf', [CreditController::class, 'applicationQuotePdf'])->name('credit.quote.pdf');
     Route::get('/api/credito/solicitudes/{application}/documentos/{slot}', [CreditController::class, 'showDocument'])->name('credit.documents.show');
     Route::post('/api/external-search/reward/start', [ExternalSearchController::class, 'rewardStart'])->middleware('throttle:5,1')->name('external-search.reward.start');
     Route::post('/api/external-search/reward/claim', [ExternalSearchController::class, 'rewardClaim'])->middleware('throttle:5,1')->name('external-search.reward.claim');
@@ -98,6 +99,7 @@ Route::post('/api/ai-search', AiSearchController::class)->middleware('throttle:a
 Route::post('/api/assistant/chat', [AssistantController::class, 'chat'])->middleware('throttle:ai-chatbot')->name('assistant.chat');
 Route::get('/api/credito/financieras', [CreditController::class, 'financieras'])->name('credit.financieras');
 Route::post('/api/credito/evaluar', [CreditController::class, 'evaluate'])->middleware('throttle:30,1')->name('credit.evaluate');
+Route::post('/credito/cotizacion/pdf', [CreditController::class, 'quotePdf'])->middleware('throttle:20,1')->name('credit.quote.simulate');
 Route::get('/api/external-search/status', [ExternalSearchController::class, 'status'])->middleware('throttle:external-search-read')->name('external-search.status');
 Route::get('/api/external-search/cached', [ExternalSearchController::class, 'cached'])->middleware('throttle:external-search-read')->name('external-search.cached');
 Route::post('/api/external-search/resolve', [ExternalSearchController::class, 'resolve'])->middleware('throttle:external-search-resolve')->name('external-search.resolve');

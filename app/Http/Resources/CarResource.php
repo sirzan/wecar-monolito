@@ -61,6 +61,9 @@ class CarResource extends JsonResource
             'status_label' => $this->status?->label,
             'plan' => $this->plan,
             'owner_name' => $this->whenLoaded('owner', fn () => $this->owner?->name),
+            'whatsapp' => $this->contact_whatsapp
+                ?: ($this->agency?->whatsapp ?: ($this->owner?->profile?->phone ?: $this->owner?->phone)),
+            'contact_whatsapp' => $this->contact_whatsapp,
             'agency' => $this->whenLoaded('agency', fn () => $this->agency ? [
                 'id' => $this->agency->getKey(),
                 'slug' => $this->agency->slug,

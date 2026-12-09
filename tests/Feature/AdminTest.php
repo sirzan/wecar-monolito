@@ -41,6 +41,7 @@ function adminCar(): Car
         'km' => 45000,
         'price' => 300000,
         'city' => 'Monterrey, NL',
+        'contact_whatsapp' => '8112345678',
         'description' => 'Auto de prueba para admin.',
         'is_published' => true,
         'published_at' => now(),

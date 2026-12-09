@@ -31,6 +31,8 @@ const validation = useRequiredValidation(form, {
     password: 'contraseña',
 });
 
+const serverError = computed(() => form.errors.email || form.errors.password || '');
+
 const submit = () => {
     if (!validation.validate()) return;
 
@@ -71,7 +73,14 @@ const submit = () => {
             </div>
 
             <form class="grid gap-4" @submit.prevent="submit">
-                <FormErrorSummary :fields="validation.summary.value" />
+                <FormErrorSummary :fields="serverError ? [] : validation.summary.value" />
+                <div
+                    v-if="serverError"
+                    role="alert"
+                    class="rounded-2xl border border-destructive/30 bg-destructive/10 p-3 text-xs font-semibold text-destructive"
+                >
+                    {{ serverError }}
+                </div>
                 <div>
                     <Label for="email">Correo electrónico</Label>
                     <Input id="email" v-model="form.email" type="email" :invalid="validation.hasError('email')" class="mt-1.5" autocomplete="email" placeholder="tu@correo.com" @input="validation.clearField('email')" />

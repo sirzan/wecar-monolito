@@ -12,7 +12,6 @@ import {
     FileText,
     HelpCircle,
     Plus,
-    Printer,
     ShieldAlert,
     ShieldCheck,
     X,
@@ -72,8 +71,9 @@ const statusMeta = (status: string) => {
 
 // Cotización modal
 const selectedApp = ref<Application | null>(null);
-const printQuote = () => {
-    window.print();
+const downloadQuote = () => {
+    if (!selectedApp.value) return;
+    window.open(`/credito/solicitudes/${selectedApp.value.id}/cotizacion/pdf`, '_blank', 'noopener');
 };
 </script>
 
@@ -354,8 +354,8 @@ const printQuote = () => {
                 </p>
 
                 <div class="mt-6 flex gap-3">
-                    <Button variant="outline" class="flex-1 gap-2" @click="printQuote">
-                        <Printer class="h-4 w-4" /> Imprimir
+                    <Button variant="outline" class="flex-1 gap-2" @click="downloadQuote">
+                        <Download class="h-4 w-4" /> Descargar PDF
                     </Button>
                     <Button class="flex-1" @click="selectedApp = null">
                         Cerrar
