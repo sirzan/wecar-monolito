@@ -105,10 +105,10 @@ const formatPrice = (value: number) =>
     new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(value);
 
 const benefits = [
-    { icon: Percent, title: 'Tasas competitivas', description: 'Desde la mejor tasa disponible, sujeta a evaluación y sin sorpresas durante el plazo.' },
+    { icon: Percent, title: 'Tasas competitivas', description: 'La mejor tasa disponible, sujeta a evaluación y sin sorpresas durante el plazo.' },
     { icon: Clock, title: 'Respuesta rápida', description: 'Aprobación estimada de 24 a 48 hrs, con documentación mínima y todo en línea.' },
-    { icon: ShieldCheck, title: 'Plazos y protección', description: 'Hasta 72 meses, enganches desde el 10% y seguro del auto incluido en tu mensualidad.' },
-    { icon: FileCheck, title: 'Precalificación sencilla', description: 'Evaluamos tu perfil de forma rápida con IA para darte opciones reales de financiamiento.' },
+    { icon: ShieldCheck, title: 'Plazos', description: 'Hasta 72 meses, enganches desde el 10% y seguro de auto financiado.' },
+    { icon: FileCheck, title: 'Precalificación con IA', description: 'Valuamos tu perfil de forma rápida para darte la mejor opción de financiamiento.' },
 ];
 </script>
 

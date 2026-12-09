@@ -3,7 +3,7 @@ import { Link, router } from '@inertiajs/vue3';
 import { toast } from 'vue-sonner';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { onClickOutside } from '@vueuse/core';
-import { ArrowUpDown, Check, ChevronDown, Globe, LoaderCircle, Search, SlidersHorizontal, Sparkles, Tag, X } from '@lucide/vue';
+import { ArrowUpDown, Check, ChevronDown, LoaderCircle, Search, SlidersHorizontal, Sparkles, Tag, X } from '@lucide/vue';
 import PublicLayout from '@/layouts/PublicLayout.vue';
 import SeoHead from '@/components/site/SeoHead.vue';
 import CarCard, { type CarCardData } from '@/components/site/CarCard.vue';
@@ -189,6 +189,8 @@ const cachedExternalCars = computed<ExternalCar[]>(() => {
         return true;
     });
 });
+
+const totalResults = computed(() => props.cars.meta.total + cachedExternalCars.value.length);
 
 onMounted(async () => {
     await externalSearch.refreshStatus();
@@ -631,17 +633,14 @@ const clear = () => {
 
             <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <p class="text-xs text-muted-foreground sm:text-sm">
-                    <template v-if="cars.meta.total > 0">
-                        {{ cars.meta.total.toLocaleString('es-MX') }} {{ cars.meta.total === 1 ? 'auto encontrado' : 'autos encontrados' }}
+                    <template v-if="totalResults > 0">
+                        {{ totalResults.toLocaleString('es-MX') }} {{ totalResults === 1 ? 'auto encontrado' : 'autos encontrados' }}
                     </template>
                     <template v-else>
-                        Sin resultados en el catálogo
+                        Sin resultados
                     </template>
                 </p>
                 <div class="flex items-center gap-2">
-                    <Button variant="outline" size="sm" class="gap-1.5 rounded-full" @click="openExternalSearch(true)">
-                        <Globe class="h-4 w-4" /> Buscar en otras plataformas
-                    </Button>
                     <span v-if="filtering" class="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
                         <LoaderCircle class="h-3.5 w-3.5 animate-spin" /> Actualizando…
                     </span>
@@ -686,9 +685,6 @@ const clear = () => {
                     Prueba ajustando los filtros o busca en otras plataformas con marca, modelo y año exacto.
                 </p>
                 <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
-                    <Button class="gap-1.5 rounded-full" @click="openExternalSearch(true)">
-                        <Globe class="h-4 w-4" /> Buscar en otras plataformas
-                    </Button>
                     <Button variant="outline" class="rounded-full" @click="clear">Limpiar filtros</Button>
                 </div>
             </div>
