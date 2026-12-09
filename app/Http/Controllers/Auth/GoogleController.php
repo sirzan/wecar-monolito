@@ -25,6 +25,8 @@ class GoogleController extends Controller
             return redirect()->route('login')->with('error', 'El inicio de sesión con Google no está configurado.');
         }
 
+        $this->redirector->storeIntended($request, $request->query('redirect'));
+
         try {
             return Socialite::driver('google')->redirect();
         } catch (\Throwable $exception) {
@@ -59,6 +61,7 @@ class GoogleController extends Controller
         }
 
         $user = User::query()->firstOrNew(['email' => $email]);
+        $isNewUser = ! $user->exists;
 
         if ($user->exists && ! $user->is_active) {
             return redirect()->route('login')->with('error', 'Esta cuenta está desactivada.');

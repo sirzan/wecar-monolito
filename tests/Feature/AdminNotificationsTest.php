@@ -186,6 +186,7 @@ it('queues admin emails when a new car is created and when a free or paid plan i
             'price' => 360000,
             'description' => 'Toyota Corolla SE 2023 en excelentes condiciones, único dueño.',
             'city' => 'Monterrey',
+            'contact_whatsapp' => '8112345678',
             'plan_key' => 'basico',
             'images' => [UploadedFile::fake()->image('front.jpg')],
         ])
@@ -218,6 +219,7 @@ it('queues admin emails when a new car is created and when a free or paid plan i
             'price' => 390000,
             'description' => 'Toyota Corolla SE 2023 con servicios de agencia al día.',
             'city' => 'Guadalajara',
+            'contact_whatsapp' => '3312345678',
             'plan_key' => 'destacado',
             'images' => [UploadedFile::fake()->image('front2.jpg')],
         ])
