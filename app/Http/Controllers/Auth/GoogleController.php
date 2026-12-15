@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\Profile;
 use App\Models\User;
 use App\Support\LoginRedirector;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -16,7 +18,7 @@ class GoogleController extends Controller
 {
     public function __construct(private readonly LoginRedirector $redirector) {}
 
-    public function redirect(): RedirectResponse
+    public function redirect(Request $request): RedirectResponse
     {
         if (! $this->isConfigured()) {
             return redirect()->route('login')->with('error', 'El inicio de sesión con Google no está configurado.');
@@ -67,6 +69,15 @@ class GoogleController extends Controller
             $user->email_verified_at = now();
             $user->is_active = true;
             $user->save();
+        }
+
+        Profile::query()->firstOrCreate(
+            ['user_id' => $user->getKey()],
+            ['full_name' => $user->name],
+        );
+
+        if ($user->getRoleNames()->isEmpty()) {
+            $user->assignRole('seller');
         }
 
         Auth::login($user, remember: true);
