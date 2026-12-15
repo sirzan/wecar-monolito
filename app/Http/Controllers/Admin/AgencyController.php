@@ -8,6 +8,7 @@ use App\Models\Plan;
 use App\Models\PlanReminder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -59,6 +60,20 @@ class AgencyController extends Controller
                 ->orderBy('sort_order')
                 ->get(['id', 'key_name', 'name', 'max_cars', 'duration_weeks']),
         ]);
+    }
+
+    public function destroy(Request $request, Agency $agency): RedirectResponse
+    {
+        abort_unless($request->user()?->hasAnyRole(['superadmin', 'manager']), 403);
+
+        DB::transaction(function () use ($agency): void {
+            $agency->cars()->update(['agency_id' => null]);
+            $agency->members()->delete();
+            $agency->leads()->delete();
+            $agency->delete();
+        });
+
+        return back()->with('success', 'Agencia eliminada.');
     }
 
     public function update(Request $request, Agency $agency): RedirectResponse

@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import AdminLayout from '@/layouts/AdminLayout.vue';
 import Pagination from '@/components/site/Pagination.vue';
+import { Trash2 } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 
@@ -64,6 +65,11 @@ const onPlanChange = (agency: AdminAgency) => {
     const plan = props.plans.find((item) => item.id === state[agency.id].plan_id);
     if (plan) state[agency.id].max_cars = plan.max_cars;
 };
+
+const destroy = (agency: { id: string; name: string }) => {
+    if (!window.confirm(`¿Eliminar la agencia ${agency.name}? Sus autos quedarán sin agencia.`)) return;
+    router.delete(`/admin/agencias/${agency.id}`, { preserveScroll: true });
+};
 </script>
 
 <template>
@@ -122,7 +128,12 @@ const onPlanChange = (agency: AdminAgency) => {
                             <input v-model="state[agency.id].is_active" type="checkbox" />
                         </td>
                         <td class="p-4 text-right">
-                            <Button size="sm" @click="save(agency)">Guardar</Button>
+                            <div class="flex justify-end gap-2">
+                                <Button size="sm" @click="save(agency)">Guardar</Button>
+                                <Button size="sm" variant="outline" class="text-destructive" aria-label="Eliminar agencia" @click="destroy(agency)">
+                                    <Trash2 class="h-4 w-4" />
+                                </Button>
+                            </div>
                         </td>
                     </tr>
                     <tr v-if="!agencies.data.length">

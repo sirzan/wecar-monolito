@@ -19,7 +19,7 @@ class FirecrawlProvider
 
     private const FALLBACK_COMPLEMENT_THRESHOLD = 10;
 
-    private const DETAIL_HYDRATE_THRESHOLD = 12;
+    private const DETAIL_HYDRATE_THRESHOLD = 40;
 
     private const MAX_DETAIL_SCRAPES = 8;
 
@@ -229,7 +229,7 @@ class FirecrawlProvider
 
         return [
             'query' => $this->buildSearchQuery($query, $platformId),
-            'limit' => $light ? 5 : 8,
+            'limit' => $light ? 5 : 10,
             'country' => 'MX',
             'location' => 'Mexico',
             'ignoreInvalidURLs' => true,

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable([
-    'slug', 'nombre', 'tipo', 'logo', 'color', 'vehicle_condition', 'brand_scope', 'max_vehicle_age',
+    'slug', 'nombre', 'tipo', 'logo', 'url', 'color', 'vehicle_condition', 'brand_scope', 'max_vehicle_age',
     'requires_membership', 'tasa_min', 'tasa_max', 'cat_min', 'cat_max', 'enganche_pct', 'plazo_max',
     'score_min', 'destacado', 'aplica_para', 'contacto', 'notas', 'orden', 'activo',
 ])]

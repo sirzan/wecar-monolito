@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Link, useForm, usePage } from '@inertiajs/vue3';
 import {
     AlertCircle,
@@ -142,6 +142,40 @@ const form = useForm({
     images: [] as File[],
 });
 
+const DRAFT_KEY = 'wecar:vende-draft';
+const draftReady = ref(false);
+
+const draftSnapshot = () => {
+    const { images: _images, ...rest } = form.data();
+    return rest;
+};
+
+const clearDraft = () => {
+    try {
+        window.localStorage.removeItem(DRAFT_KEY);
+    } catch {
+        // Sin acceso a almacenamiento local.
+    }
+};
+
+let draftTimer: ReturnType<typeof setTimeout> | null = null;
+
+const persistDraft = () => {
+    if (!draftReady.value || props.editMode || props.adminMode) return;
+
+    if (draftTimer) clearTimeout(draftTimer);
+
+    draftTimer = setTimeout(() => {
+        try {
+            window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draftSnapshot()));
+        } catch {
+            // Almacenamiento lleno o no disponible.
+        }
+    }, 400);
+};
+
+watch(form, persistDraft, { deep: true });
+
 const existingImages = ref<string[]>(
     props.car
         ? [...new Set([...(props.car.gallery ?? []), props.car.image].filter((image): image is string => Boolean(image)))]
@@ -149,6 +183,31 @@ const existingImages = ref<string[]>(
 );
 const removedExistingImages = ref<string[]>([]);
 const primaryImage = ref<string>(props.car?.image ?? existingImages.value[0] ?? '');
+
+onMounted(() => {
+    if (props.editMode || props.adminMode) {
+        draftReady.value = true;
+        return;
+    }
+
+    try {
+        const raw = window.localStorage.getItem(DRAFT_KEY);
+
+        if (raw) {
+            const draft = JSON.parse(raw) as Record<string, unknown>;
+
+            for (const key of Object.keys(draft)) {
+                if (key in form && key !== 'images' && key !== 'payment_method' && key !== 'plan_key') {
+                    (form as unknown as Record<string, unknown>)[key] = draft[key];
+                }
+            }
+        }
+    } catch {
+        clearDraft();
+    } finally {
+        draftReady.value = true;
+    }
+});
 
 const acceptsTrade = computed({
     get: () => (form.accepts_trade ? '1' : '0'),
@@ -425,6 +484,7 @@ const validateStep = (target: number): boolean => {
 const nextStep = () => {
     if (validateStep(step.value)) {
         step.value += 1;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 };
 
@@ -518,14 +578,48 @@ watch(
     },
 );
 
-const onFiles = (event: Event) => {
+const compressImage = async (file: File): Promise<File> => {
+    if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
+
+    try {
+        const bitmap = await createImageBitmap(file);
+        const maxSide = 1920;
+        const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+
+        if (scale === 1 && file.size <= 2 * 1024 * 1024) return file;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext('2d');
+
+        if (!context) return file;
+
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close?.();
+
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+
+        if (!blob || blob.size >= file.size) return file;
+
+        return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', {
+            type: 'image/jpeg',
+            lastModified: Date.now(),
+        });
+    } catch {
+        return file;
+    }
+};
+
+const onFiles = async (event: Event) => {
     const input = event.target as HTMLInputElement;
     if (!input.files) return;
-    const newFiles = Array.from(input.files);
     const availableSlots = Math.max(12 - existingImages.value.length, 0);
-    form.images = [...form.images, ...newFiles].slice(0, availableSlots);
+    const selected = Array.from(input.files).slice(0, availableSlots);
     input.value = '';
     stepErrors.value.images = '';
+    const compressed = await Promise.all(selected.map((file) => compressImage(file)));
+    form.images = [...form.images, ...compressed].slice(0, availableSlots);
 };
 
 const removeImage = (index: number) => {
@@ -586,7 +680,10 @@ const submit = () => {
         return;
     }
 
-    form.post(props.adminMode ? '/admin/autos' : '/vende', { forceFormData: true });
+    form.post(props.adminMode ? '/admin/autos' : '/vende', {
+        forceFormData: true,
+        onSuccess: () => clearDraft(),
+    });
 };
 
 const goBack = () => {

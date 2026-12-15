@@ -3,7 +3,7 @@ import { Link, router } from '@inertiajs/vue3';
 import { toast } from 'vue-sonner';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { onClickOutside } from '@vueuse/core';
-import { ArrowUpDown, Check, ChevronDown, LoaderCircle, Search, SlidersHorizontal, Sparkles, Tag, X } from '@lucide/vue';
+import { ArrowUpDown, Check, ChevronDown, Clock, LoaderCircle, Search, SlidersHorizontal, Sparkles, Tag, X } from '@lucide/vue';
 import PublicLayout from '@/layouts/PublicLayout.vue';
 import SeoHead from '@/components/site/SeoHead.vue';
 import CarCard, { type CarCardData } from '@/components/site/CarCard.vue';
@@ -81,6 +81,64 @@ const searchPhrases = [
 
 const sortOpen = ref(false);
 const sortRef = ref<HTMLElement | null>(null);
+const searchBoxRef = ref<HTMLElement | null>(null);
+const searchFocused = ref(false);
+const HISTORY_KEY = 'wecar:search-history';
+
+const readHistory = (): string[] => {
+    if (typeof window === 'undefined') return [];
+
+    try {
+        const raw = window.localStorage.getItem(HISTORY_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+
+        return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string').slice(0, 6) : [];
+    } catch {
+        return [];
+    }
+};
+
+const searchHistory = ref<string[]>(readHistory());
+const searchSuggestions = computed(() => {
+    const term = form.value.q.trim().toLowerCase();
+
+    if (term.length < 2) return [];
+
+    const pool = [
+        ...props.options.brands.map((brand) => brand.name),
+        ...props.options.models.map((model) => model.name),
+        ...props.options.versions.map((version) => version.name),
+    ];
+
+    return [...new Set(pool)]
+        .filter((name) => name.toLowerCase().includes(term))
+        .slice(0, 6);
+});
+
+const saveHistory = (term: string) => {
+    const clean = term.trim();
+
+    if (!clean) return;
+
+    const next = [clean, ...searchHistory.value.filter((item) => item.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+    searchHistory.value = next;
+
+    try {
+        window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+    } catch {
+        // Sin almacenamiento local.
+    }
+};
+
+const chooseSearchTerm = (term: string) => {
+    form.value.q = term;
+    searchFocused.value = false;
+    void applySmartSearch();
+};
+
+onClickOutside(searchBoxRef, () => {
+    searchFocused.value = false;
+});
 onClickOutside(sortRef, () => {
     sortOpen.value = false;
 });
@@ -150,7 +208,37 @@ const externalExactYear = computed(() => {
     return min && max && min === max ? Number(min) : null;
 });
 
+const directExternalRequest = (): { criteria: ExternalSearchCriteria; query: string } | null => {
+    const brandId = externalBrandId.value;
+    const modelId = form.value.model;
+    const year = externalExactYear.value;
+
+    if (!brandId || !modelId || year === null) return null;
+
+    const brand = props.options.brands.find((item) => item.slug === form.value.brand);
+    const model = props.options.models.find((item) => item.id === modelId);
+    const version = props.options.versions.find((item) => item.id === form.value.version);
+    const criteria: ExternalSearchCriteria = {
+        brand_id: brandId,
+        model_id: modelId,
+        year,
+        ...(form.value.version ? { version_id: form.value.version } : {}),
+        ...(form.value.city ? { city: form.value.city } : {}),
+    };
+    const composed = [brand?.name, model?.name, version?.name, year, form.value.city].filter(Boolean).join(' ');
+    const query = form.value.q.trim() || composed;
+
+    return { criteria, query };
+};
+
 const openExternalSearch = (prefill = false) => {
+    const direct = directExternalRequest();
+
+    if (direct) {
+        submitExternalSearch(direct);
+        return;
+    }
+
     externalDialogInitial.value = prefill
         ? {
               ...(externalBrandId.value ? { brand_id: externalBrandId.value } : {}),
@@ -319,10 +407,13 @@ watch(
 
 
 const applySmartSearch = async () => {
-    if (!form.value.q.trim() || aiLoading.value) return;
+    const originalQuery = form.value.q.trim();
+
+    if (!originalQuery || aiLoading.value) return;
 
     aiLoading.value = true;
     suspendWatchers.value = true;
+    saveHistory(originalQuery);
 
     try {
         let filters: Record<string, string>;
@@ -333,11 +424,12 @@ const applySmartSearch = async () => {
             filters = { q: form.value.q.trim() };
         }
 
-        for (const key of ['brand', 'body', 'transmission', 'fuel', 'min_price', 'max_price', 'min_year', 'max_year']) {
+        for (const key of ['brand', 'model', 'version', 'body', 'transmission', 'fuel', 'min_price', 'max_price', 'min_year', 'max_year']) {
             (form.value as Record<string, string>)[key] = filters[key] ?? '';
         }
 
-        form.value.q = filters.q ?? form.value.q;
+        // La búsqueda original permanece visible en la barra.
+        form.value.q = originalQuery;
 
         await nextTick();
         suspendWatchers.value = false;
@@ -346,7 +438,7 @@ const applySmartSearch = async () => {
         apply(true, (total) => {
             if (total === 0 && smartFallback.value) {
                 smartFallback.value = false;
-                toast.info('No hay resultados en WeCar. Completa la búsqueda externa.');
+                toast.info('No hay resultados en WeCar. Buscando en otras plataformas…');
                 openExternalSearch(true);
 
                 return;
@@ -571,7 +663,8 @@ const clear = () => {
 
         <div class="min-w-0 flex-1">
             <form
-                class="mb-5 flex flex-col gap-1.5 rounded-2xl border border-border bg-card p-1 shadow-soft sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
+                ref="searchBoxRef"
+                class="relative mb-5 flex flex-col gap-1.5 rounded-2xl border border-border bg-card p-1 shadow-soft sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
                 @submit.prevent="applySmartSearch"
             >
                 <div class="relative flex min-w-0 flex-1 items-center gap-1.5 px-2.5">
@@ -582,6 +675,7 @@ const clear = () => {
                             aria-label="Buscar autos"
                             placeholder=""
                             class="h-9 w-full min-w-0 bg-transparent text-[13px] text-secondary outline-none sm:h-10 sm:text-sm"
+                            @focus="searchFocused = true"
                         />
                         <TypingPlaceholder
                             v-if="!form.q"
@@ -628,6 +722,45 @@ const clear = () => {
                             </button>
                         </div>
                     </div>
+                </div>
+
+                <div
+                    v-if="searchFocused && (form.q.trim().length > 0 || searchHistory.length > 0)"
+                    class="absolute left-0 right-0 top-full z-30 mt-2 overflow-hidden rounded-2xl border border-border bg-card p-1.5 shadow-elegant"
+                >
+                    <template v-if="form.q.trim().length < 2 && searchHistory.length">
+                        <p class="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Búsquedas recientes</p>
+                        <button
+                            v-for="term in searchHistory"
+                            :key="`history-${term}`"
+                            type="button"
+                            class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-secondary transition hover:bg-accent"
+                            @click="chooseSearchTerm(term)"
+                        >
+                            <Clock class="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> {{ term }}
+                        </button>
+                    </template>
+
+                    <template v-if="searchSuggestions.length">
+                        <button
+                            v-for="suggestion in searchSuggestions"
+                            :key="`suggestion-${suggestion}`"
+                            type="button"
+                            class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-secondary transition hover:bg-accent"
+                            @click="chooseSearchTerm(suggestion)"
+                        >
+                            <Search class="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> {{ suggestion }}
+                        </button>
+                    </template>
+
+                    <button
+                        v-if="form.q.trim()"
+                        type="button"
+                        class="mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl border border-primary/25 bg-accent/60 px-2.5 py-2 text-xs font-black text-primary transition hover:bg-accent"
+                        @click="chooseSearchTerm(form.q.trim())"
+                    >
+                        Ver todos los resultados
+                    </button>
                 </div>
             </form>
 
@@ -682,7 +815,7 @@ const clear = () => {
                 <X class="h-10 w-10 text-muted-foreground" />
                 <h2 class="mt-4 text-lg font-bold text-secondary">Sin resultados</h2>
                 <p class="mt-2 max-w-md text-sm text-muted-foreground">
-                    Prueba ajustando los filtros o busca en otras plataformas con marca, modelo y año exacto.
+                    Prueba ajustando los filtros o usando el buscador de opciones externas.
                 </p>
                 <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
                     <Button variant="outline" class="rounded-full" @click="clear">Limpiar filtros</Button>

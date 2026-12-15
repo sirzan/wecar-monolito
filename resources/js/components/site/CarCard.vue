@@ -66,6 +66,14 @@ const slides = computed(() => {
 });
 
 const compared = computed(() => compare.has(props.car.id));
+const toggleCompare = () => {
+    const wasCompared = compared.value;
+    compare.toggle({ id: props.car.id, title: props.car.title, image: props.car.image, brand: props.car.brand, model: props.car.model });
+
+    if (!wasCompared && window.location.pathname !== '/comprar' && window.location.pathname !== '/comparar') {
+        router.visit('/comprar');
+    }
+};
 const isDiscounted = computed(
     () => Boolean(props.car.previous_price && props.car.price < props.car.previous_price),
 );
@@ -223,7 +231,7 @@ const openDetail = (event: MouseEvent) => {
                                 : 'border-primary/40 text-primary hover:bg-primary hover:text-primary-foreground',
                         )
                     "
-                    @click="compare.toggle({ id: car.id, title: car.title, image: car.image, brand: car.brand, model: car.model })"
+                    @click="toggleCompare"
                 >
                     <GitCompare class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     {{ compared ? 'Quitar' : 'Comparar auto' }}

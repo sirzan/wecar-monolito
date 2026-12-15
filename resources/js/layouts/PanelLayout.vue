@@ -69,6 +69,7 @@ const mobileMenuOpen = ref(false);
 const isVerifying = ref(false);
 const isUploadingAvatar = ref(false);
 const avatarInput = ref<HTMLInputElement | null>(null);
+const avatarMenuOpen = ref(false);
 
 const displayName = computed(() => user.value?.name || user.value?.email?.split('@')[0] || 'Mi cuenta');
 const initial = computed(() => displayName.value.charAt(0).toUpperCase());
@@ -155,6 +156,16 @@ const deleteAvatar = () => {
     });
 };
 
+const chooseAvatar = () => {
+    avatarMenuOpen.value = false;
+    avatarInput.value?.click();
+};
+
+const removeAvatarFromMenu = () => {
+    avatarMenuOpen.value = false;
+    deleteAvatar();
+};
+
 const handleVerifyIdentity = async () => {
     try {
         isVerifying.value = true;
@@ -213,16 +224,29 @@ watch(
                         </button>
 
                         <div class="flex items-center gap-3">
-                            <div class="relative h-11 w-11 shrink-0 overflow-hidden rounded-full border border-border bg-primary/10">
-                                <img
-                                    v-if="user?.avatar_url"
-                                    :src="user.avatar_url"
-                                    :alt="displayName"
-                                    class="h-full w-full object-cover"
-                                />
-                                <span v-else class="grid h-full w-full place-items-center font-bold text-primary">
-                                    {{ initial }}
-                                </span>
+                            <div class="relative shrink-0">
+                                <div class="h-11 w-11 overflow-hidden rounded-full border border-border bg-primary/10">
+                                    <img
+                                        v-if="user?.avatar_url"
+                                        :src="user.avatar_url"
+                                        :alt="displayName"
+                                        class="h-full w-full object-cover"
+                                    />
+                                    <span v-else class="grid h-full w-full place-items-center font-bold text-primary">
+                                        {{ initial }}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    title="Opciones de foto"
+                                    aria-label="Opciones de foto de perfil"
+                                    :disabled="isUploadingAvatar"
+                                    class="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-secondary text-secondary-foreground shadow ring-2 ring-card disabled:opacity-50"
+                                    @click="avatarMenuOpen = true"
+                                >
+                                    <Loader2 v-if="isUploadingAvatar" class="h-2.5 w-2.5 animate-spin" />
+                                    <Pencil v-else class="h-2.5 w-2.5" />
+                                </button>
                             </div>
                             <div class="min-w-0">
                                 <p class="truncate text-sm font-bold text-secondary">{{ displayName }}</p>
@@ -286,7 +310,7 @@ watch(
                                 title="Cambiar foto"
                                 :disabled="isUploadingAvatar"
                                 class="absolute -bottom-1 -right-1 grid h-8 w-8 place-items-center rounded-full bg-secondary text-secondary-foreground shadow-md ring-2 ring-card transition hover:scale-105 disabled:opacity-50"
-                                @click="avatarInput?.click()"
+                                @click="avatarMenuOpen = true"
                             >
                                 <Loader2 v-if="isUploadingAvatar" class="h-3.5 w-3.5 animate-spin" />
                                 <Pencil v-else class="h-3.5 w-3.5" />
@@ -498,16 +522,28 @@ watch(
             >
                 <div class="flex items-center justify-between border-b border-border/60 p-4">
                     <div class="flex items-center gap-3">
-                        <div class="h-10 w-10 overflow-hidden rounded-full border border-border bg-primary/10">
-                            <img
-                                v-if="user?.avatar_url"
-                                :src="user.avatar_url"
-                                :alt="displayName"
-                                class="h-full w-full object-cover"
-                            />
-                            <span v-else class="grid h-full w-full place-items-center font-bold text-primary">
-                                {{ initial }}
-                            </span>
+                        <div class="relative shrink-0">
+                            <div class="h-10 w-10 overflow-hidden rounded-full border border-border bg-primary/10">
+                                <img
+                                    v-if="user?.avatar_url"
+                                    :src="user.avatar_url"
+                                    :alt="displayName"
+                                    class="h-full w-full object-cover"
+                                />
+                                <span v-else class="grid h-full w-full place-items-center font-bold text-primary">
+                                    {{ initial }}
+                                </span>
+                            </div>
+                            <button
+                                type="button"
+                                title="Opciones de foto"
+                                aria-label="Opciones de foto de perfil"
+                                :disabled="isUploadingAvatar"
+                                class="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-secondary text-secondary-foreground shadow ring-2 ring-card disabled:opacity-50"
+                                @click="avatarMenuOpen = true"
+                            >
+                                <Pencil class="h-2.5 w-2.5" />
+                            </button>
                         </div>
                         <div class="min-w-0">
                             <p class="truncate text-sm font-bold text-secondary">{{ displayName }}</p>
@@ -605,6 +641,45 @@ watch(
                 </div>
             </aside>
         </Transition>
+
+        <div
+            v-if="avatarMenuOpen"
+            class="fixed inset-0 z-[60] grid place-items-center bg-black/50 p-4 backdrop-blur-sm"
+            @click.self="avatarMenuOpen = false"
+        >
+            <div class="w-full max-w-xs rounded-2xl border border-border bg-card p-4 shadow-elegant">
+                <p class="text-sm font-black text-secondary">Foto de perfil</p>
+                <p class="mt-1 text-xs text-muted-foreground">
+                    {{ user?.avatar_url ? 'Cambia o elimina tu foto actual.' : 'Agrega una foto a tu perfil.' }}
+                </p>
+                <div class="mt-4 space-y-2">
+                    <button
+                        type="button"
+                        class="flex w-full items-center gap-2 rounded-xl border border-border px-3 py-2.5 text-left text-sm font-semibold text-secondary transition hover:bg-accent"
+                        :disabled="isUploadingAvatar"
+                        @click="chooseAvatar"
+                    >
+                        <Pencil class="h-4 w-4" />
+                        {{ user?.avatar_url ? 'Cambiar foto' : 'Agregar foto' }}
+                    </button>
+                    <button
+                        v-if="user?.avatar_url"
+                        type="button"
+                        class="flex w-full items-center gap-2 rounded-xl border border-destructive/30 px-3 py-2.5 text-left text-sm font-semibold text-destructive transition hover:bg-destructive/10"
+                        @click="removeAvatarFromMenu"
+                    >
+                        <Trash2 class="h-4 w-4" /> Eliminar foto
+                    </button>
+                    <button
+                        type="button"
+                        class="w-full rounded-xl px-3 py-2 text-center text-xs font-semibold text-muted-foreground hover:bg-muted"
+                        @click="avatarMenuOpen = false"
+                    >
+                        Cancelar
+                    </button>
+                </div>
+            </div>
+        </div>
 
         <Toaster position="top-center" rich-colors />
     </div>

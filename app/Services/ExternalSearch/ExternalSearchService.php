@@ -168,7 +168,7 @@ class ExternalSearchService
             }
         }
 
-        $candidates = $this->normalizer->balanceByPlatform(array_values($this->normalizer->withIds($cars)), 36);
+        $candidates = $this->normalizer->balanceByPlatform($this->dedupeBySourceUrl(array_values($this->normalizer->withIds($cars))), 42);
         $verified = (bool) config('external_search.verify_live_cars', true)
             ? $this->normalizer->verifyLiveCars($candidates)
             : $candidates;
@@ -190,7 +190,7 @@ class ExternalSearchService
             ));
         }
 
-        $cars = $this->normalizer->balanceByPlatform(array_values($this->normalizer->withIds($verified)), 24);
+        $cars = $this->normalizer->balanceByPlatform($this->dedupeBySourceUrl(array_values($this->normalizer->withIds($verified))), 30);
         $payload = [
             'results' => $cars,
             'platformsSearched' => collect($activePlatforms)->pluck('name')->values()->all(),
@@ -289,6 +289,30 @@ class ExternalSearchService
             'tokenUsed' => $tokenUsed,
             'limitReached' => false,
         ];
+    }
+
+    /**
+     * Evita anuncios duplicados aunque provengan de distinto id/plataforma.
+     *
+     * @param  array<int, array<string, mixed>>  $cars
+     * @return array<int, array<string, mixed>>
+     */
+    private function dedupeBySourceUrl(array $cars): array
+    {
+        $seen = [];
+
+        return array_values(array_filter($cars, function (array $car) use (&$seen): bool {
+            $url = mb_strtolower(trim((string) ($car['sourceUrl'] ?? '')));
+            $key = preg_replace('/[?#].*$/', '', $url) ?: (string) ($car['id'] ?? '');
+
+            if ($key === '' || isset($seen[$key])) {
+                return false;
+            }
+
+            $seen[$key] = true;
+
+            return true;
+        }));
     }
 
     /**

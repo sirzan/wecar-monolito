@@ -812,7 +812,7 @@ class ExternalCarNormalizer
                     'km' => $this->extractKmFromText($content),
                     'location' => null,
                     'imageUrl' => $image,
-                    'gallery' => array_slice($pageImages, 0, 5),
+                    'gallery' => array_slice($pageImages, 0, 10),
                     'sourceUrl' => $pageUrl,
                 ], $platform, true);
 

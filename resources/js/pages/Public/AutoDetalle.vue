@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import {
     AlertCircle,
@@ -30,6 +30,7 @@ import {
     MapPin,
     MessageCircle,
     Palette,
+    Repeat,
     Scale,
     Share2,
     ShieldCheck,
@@ -81,6 +82,7 @@ const props = defineProps<{
         invoice_type: string | null;
         insurance_status: string | null;
         accepts_trade: boolean;
+        trade_preference?: string | null;
         status: string | null;
         status_label: string | null;
         owner_name: string | null;
@@ -100,6 +102,8 @@ const isExternal = computed(() => Boolean(props.external));
 const compare = useCompareStore();
 const compared = computed(() => compare.has(props.car.id));
 const toggleCompare = () => {
+    const wasCompared = compared.value;
+
     compare.toggle({
         id: props.car.id,
         title: props.car.title,
@@ -107,6 +111,29 @@ const toggleCompare = () => {
         brand: props.car.brand,
         model: props.car.model,
     });
+
+    if (!wasCompared && window.location.pathname !== '/comprar' && window.location.pathname !== '/comparar') {
+        router.visit('/comprar');
+    }
+};
+
+const similarTrack = ref<HTMLElement | null>(null);
+const similarPaused = ref(false);
+let similarTimer: ReturnType<typeof setInterval> | null = null;
+
+const advanceSimilar = () => {
+    const track = similarTrack.value;
+
+    if (!track) return;
+
+    const card = track.querySelector<HTMLElement>('[data-similar-card]');
+    const step = (card?.offsetWidth ?? 260) + 16;
+
+    if (track.scrollLeft + track.clientWidth >= track.scrollWidth - 8) {
+        track.scrollTo({ left: 0, behavior: 'smooth' });
+    } else {
+        track.scrollTo({ left: track.scrollLeft + step, behavior: 'smooth' });
+    }
 };
 
 const images = computed(() => (props.car.gallery.length ? props.car.gallery : props.car.image ? [props.car.image] : []));
@@ -116,6 +143,19 @@ const financiarOpen = ref(false);
 const showFullDescription = ref(false);
 const favorites = useFavoritesStore();
 const isFavorite = computed(() => (isExternal.value ? favorites.hasExternal(props.car.id) : favorites.has(props.car.id)));
+
+
+onMounted(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    similarTimer = setInterval(() => {
+        if (!similarPaused.value) advanceSimilar();
+    }, 4000);
+});
+
+onBeforeUnmount(() => {
+    if (similarTimer) clearInterval(similarTimer);
+});
 
 onMounted(() => void favorites.bootstrap());
 
@@ -444,6 +484,41 @@ const jsonLd = computed(() => [
                         {{ showFullDescription ? 'Ver menos' : 'Ver descripción completa >' }}
                     </button>
                 </section>
+
+                <div v-if="car.accepts_trade" class="mt-3 flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2">
+                    <Repeat class="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <p class="min-w-0 truncate text-xs text-secondary">
+                        <strong class="font-black">Acepta cambios:</strong>
+                        {{ car.trade_preference?.trim() || 'a convenir con el vendedor.' }}
+                    </p>
+                </div>
+
+                <div class="mt-3 grid grid-cols-1 gap-4">
+                    <section v-if="!isExternal" class="rounded-3xl border border-border bg-accent/40 p-5 shadow-soft">
+                        <h2 class="text-base font-black text-secondary">¿Por qué comprar con WeCar?</h2>
+                        <ul class="mt-4 space-y-3">
+                            <li v-for="item in whyBuy" :key="item.title" class="flex items-start gap-2.5">
+                                <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-card text-primary shadow-soft">
+                                    <component :is="item.icon" class="h-4 w-4" />
+                                </span>
+                                <div class="min-w-0">
+                                    <p class="text-xs font-black text-secondary">{{ item.title }}</p>
+                                    <p class="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{{ item.desc }}</p>
+                                </div>
+                            </li>
+                        </ul>
+                    </section>
+
+                    <section class="rounded-3xl border border-border bg-card p-5 shadow-soft">
+                        <h2 class="text-base font-black text-secondary">Consejos de seguridad</h2>
+                        <ul class="mt-4 space-y-2.5">
+                            <li v-for="tip in safetyTips" :key="tip" class="flex items-start gap-2 text-[11px] leading-relaxed text-secondary/90">
+                                <AlertCircle class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                                <span>{{ tip }}</span>
+                            </li>
+                        </ul>
+                    </section>
+                </div>
             </div>
 
             <!-- ════════════ COLUMNA DERECHA (CARD PRINCIPAL) ════════════ -->
@@ -493,9 +568,9 @@ const jsonLd = computed(() => [
                         </span>
                     </div>
 
-                    <!-- CAFFAX Badge -->
+                    <!-- CARFAX Badge -->
                     <div v-if="!isExternal" class="mt-4 inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
-                        <CheckCircle2 class="h-3.5 w-3.5" /> Historial validado por CAFFAX
+                        <CheckCircle2 class="h-3.5 w-3.5" /> Historial validado por CARFAX
                     </div>
 
                     <!-- Precio de contado -->
@@ -672,18 +747,18 @@ const jsonLd = computed(() => [
                 </div>
 
                 <!-- Vendedor verificado -->
-                <div class="rounded-3xl border border-border bg-card p-6 shadow-soft">
-                    <h3 class="font-black text-secondary text-base">{{ isExternal ? 'Fuente del anuncio' : 'Información del vendedor' }}</h3>
+                <div v-if="!isExternal" class="rounded-3xl border border-border bg-card p-6 shadow-soft">
+                    <h3 class="font-black text-secondary text-base">Información del vendedor</h3>
                     <div class="mt-4 flex items-center gap-3.5">
                         <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-muted text-secondary">
                             <UserCircle2 class="h-8 w-8" />
                         </span>
                         <div class="min-w-0">
-                            <p class="font-bold text-sm text-secondary">{{ isExternal ? external?.sourceName : (car.agency?.name || car.owner_name || 'Vendedor particular verificado') }}</p>
-                            <p class="text-xs text-muted-foreground">{{ isExternal ? 'Anuncio de una plataforma externa' : `${car.city || 'México'} · Miembro verificado WeCar` }}</p>
+                            <p class="font-bold text-sm text-secondary">{{ car.agency?.name || car.owner_name || 'Vendedor particular verificado' }}</p>
+                            <p class="text-xs text-muted-foreground">{{ car.city || 'México' }} · Miembro verificado WeCar</p>
                         </div>
                     </div>
-                    <div v-if="!isExternal" class="mt-4 flex flex-wrap gap-2">
+                    <div class="mt-4 flex flex-wrap gap-2">
                         <span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-600">
                             <CheckCircle2 class="h-3.5 w-3.5" /> Identidad validada
                         </span>
@@ -695,35 +770,6 @@ const jsonLd = computed(() => [
             </aside>
         </div>
 
-        <!-- ════════════ SECCIÓN: ¿POR QUÉ COMPRAR CON WECAR? ════════════ -->
-        <section v-if="!isExternal" class="mt-12 rounded-3xl border border-border bg-accent/40 p-6 sm:p-8">
-            <h2 class="text-center font-black text-secondary text-xl sm:text-2xl">
-                ¿Por qué comprar con WeCar?
-            </h2>
-            <div class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
-                <div v-for="item in whyBuy" :key="item.title" class="flex items-start gap-3">
-                    <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-card text-primary shadow-soft">
-                        <component :is="item.icon" class="h-6 w-6" />
-                    </span>
-                    <div>
-                        <p class="text-sm font-black text-secondary">{{ item.title }}</p>
-                        <p class="mt-1 text-xs text-muted-foreground leading-relaxed">{{ item.desc }}</p>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- ════════════ CONSEJOS DE SEGURIDAD ════════════ -->
-        <section class="mt-8 rounded-3xl border border-border bg-card p-6 sm:p-8 shadow-soft">
-            <h2 class="text-center font-black text-secondary text-xl">Consejos de seguridad</h2>
-            <div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div v-for="tip in safetyTips" :key="tip" class="flex items-start gap-2.5 text-xs text-secondary/90 leading-relaxed">
-                    <AlertCircle class="h-4 w-4 shrink-0 text-primary mt-0.5" />
-                    <span>{{ tip }}</span>
-                </div>
-            </div>
-        </section>
-
         <!-- ════════════ AUTOS SIMILARES ════════════ -->
         <section v-if="similar.length" class="mt-12">
             <div class="flex items-end justify-between">
@@ -734,8 +780,20 @@ const jsonLd = computed(() => [
                 <Link href="/comprar" class="text-xs font-bold text-primary hover:underline">Ver todos &gt;</Link>
             </div>
 
-            <div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                <CarCard v-for="sim in similar.slice(0, 6)" :key="sim.id" :car="sim" />
+            <div
+                ref="similarTrack"
+                class="wc-no-scrollbar mt-6 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2"
+                @mouseenter="similarPaused = true"
+                @mouseleave="similarPaused = false"
+            >
+                <div
+                    v-for="sim in similar.slice(0, 10)"
+                    :key="sim.id"
+                    data-similar-card
+                    class="w-[68%] shrink-0 snap-start sm:w-[38%] lg:w-[calc((100%-4rem)/5)]"
+                >
+                    <CarCard :car="sim" />
+                </div>
             </div>
         </section>
 

@@ -162,7 +162,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
                     <div class="flex items-center gap-3">
                         <span class="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary"><Globe class="h-5 w-5" /></span>
                         <div>
-                            <h2 class="text-lg font-black text-secondary">Buscar en otras plataformas</h2>
+                            <h2 class="text-lg font-black text-secondary">Buscar más opciones</h2>
                             <p class="text-xs text-muted-foreground">Elige marca, modelo y año exacto para buscar en Mercado Libre, Seminuevos, Kavak y más.</p>
                         </div>
                     </div>

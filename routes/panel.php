@@ -58,6 +58,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/crear', [AgencyController::class, 'store'])->name('store');
 
         Route::prefix('/{agency:slug}')->group(function () {
+            Route::delete('/', [AgencyController::class, 'destroy'])->name('destroy');
             Route::get('/resumen', [AgencyController::class, 'dashboard'])->name('dashboard');
             Route::get('/inventario', [AgencyController::class, 'inventory'])->name('inventory');
             Route::patch('/inventario/{car:id}', [AgencyController::class, 'updateCar'])->name('inventory.update');

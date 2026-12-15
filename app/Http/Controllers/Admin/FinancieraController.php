@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\CreditApplication;
 use App\Models\Financiera;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,8 +36,16 @@ class FinancieraController extends Controller
         return back()->with('success', 'Financiera actualizada.');
     }
 
-    public function destroy(Financiera $financiera): RedirectResponse
+    public function destroy(Request $request, Financiera $financiera): RedirectResponse
     {
+        abort_unless($request->user()?->hasRole('superadmin'), 403, 'Solo un superadmin puede eliminar financieras.');
+
+        if (CreditApplication::query()->where('financiera_id', $financiera->getKey())->exists()) {
+            throw ValidationException::withMessages([
+                'financiera' => 'No se puede eliminar una financiera con solicitudes de crédito asociadas. Desactívala en su lugar.',
+            ]);
+        }
+
         $financiera->delete();
 
         return back()->with('success', 'Financiera eliminada.');
@@ -56,6 +65,7 @@ class FinancieraController extends Controller
             'max_vehicle_age' => ['nullable', 'integer', 'min:0', 'max:50'],
             'requires_membership' => ['boolean'],
             'logo' => ['nullable', 'string', 'max:500'],
+            'url' => ['nullable', 'url:http,https', 'max:500'],
             'color' => ['nullable', 'string', 'max:20'],
             'tasa_min' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'tasa_max' => ['nullable', 'numeric', 'min:0', 'max:100'],

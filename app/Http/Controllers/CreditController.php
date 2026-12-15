@@ -108,7 +108,7 @@ class CreditController extends Controller
     public function uploadDocument(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'slot' => ['required', Rule::in(['ine', 'domicilio', 'estado_cuenta'])],
+            'slot' => ['required', Rule::in(CreditDocumentService::SLOTS)],
             'file' => ['required', 'file', 'mimes:pdf', 'max:5120'],
         ]);
 
@@ -176,9 +176,15 @@ class CreditController extends Controller
             'ine' => ['nullable', 'file', 'mimes:pdf', 'max:5120'],
             'domicilio' => ['nullable', 'file', 'mimes:pdf', 'max:5120'],
             'estado_cuenta' => ['nullable', 'file', 'mimes:pdf', 'max:5120'],
+            'estado_cuenta_1' => ['nullable', 'file', 'mimes:pdf', 'max:5120'],
+            'estado_cuenta_2' => ['nullable', 'file', 'mimes:pdf', 'max:5120'],
+            'estado_cuenta_3' => ['nullable', 'file', 'mimes:pdf', 'max:5120'],
             'reuse_ine' => ['nullable', 'boolean'],
             'reuse_domicilio' => ['nullable', 'boolean'],
             'reuse_estado_cuenta' => ['nullable', 'boolean'],
+            'reuse_estado_cuenta_1' => ['nullable', 'boolean'],
+            'reuse_estado_cuenta_2' => ['nullable', 'boolean'],
+            'reuse_estado_cuenta_3' => ['nullable', 'boolean'],
         ]);
 
         $financiera = Financiera::query()
@@ -245,18 +251,30 @@ class CreditController extends Controller
             ]);
         }
 
-        $files = collect(['ine', 'domicilio', 'estado_cuenta'])
+        $files = collect(CreditDocumentService::SLOTS)
             ->mapWithKeys(fn (string $slot) => [$slot => $request->file($slot)])
             ->filter();
 
-        $reuse = collect(['ine', 'domicilio', 'estado_cuenta'])
-            ->filter(fn (string $slot) => $request->boolean('reuse_'.$slot))
+        if (! isset($files['estado_cuenta_1']) && $request->file('estado_cuenta')) {
+            $files['estado_cuenta_1'] = $request->file('estado_cuenta');
+        }
+
+        $reuse = collect(CreditDocumentService::SLOTS)
+            ->filter(function (string $slot) use ($request): bool {
+                if ($request->boolean('reuse_'.$slot)) {
+                    return true;
+                }
+
+                return $slot === 'estado_cuenta_1' && $request->boolean('reuse_estado_cuenta');
+            })
             ->values()
             ->all();
 
         $data = collect($validated)->except([
             'ine', 'domicilio', 'estado_cuenta',
+            'estado_cuenta_1', 'estado_cuenta_2', 'estado_cuenta_3',
             'reuse_ine', 'reuse_domicilio', 'reuse_estado_cuenta',
+            'reuse_estado_cuenta_1', 'reuse_estado_cuenta_2', 'reuse_estado_cuenta_3',
             'car_condition', 'bureau', 'employment', 'tenure', 'age',
             'score', 'risk_level', 'monthly_payment', 'rate', 'cat', 'total_to_pay',
             'inputs', 'offers', 'financiera_name',
@@ -411,6 +429,10 @@ class CreditController extends Controller
             ->mapWithKeys(fn (string $slot) => [$slot => true])
             ->all();
 
+        if (! empty($documents['estado_cuenta']) && empty($documents['estado_cuenta_1'])) {
+            $documents['estado_cuenta_1'] = true;
+        }
+
         $address = collect([
             $application->calle,
             $application->colonia,
@@ -497,8 +519,14 @@ class CreditController extends Controller
         $labels = [
             'ine' => 'Identificación oficial (INE)',
             'domicilio' => 'Comprobante de domicilio (CFE/Agua)',
-            'estado_cuenta' => 'Comprobante de ingresos (3 meses nómina)',
+            'estado_cuenta_1' => 'Estado de cuenta · Mes 1',
+            'estado_cuenta_2' => 'Estado de cuenta · Mes 2',
+            'estado_cuenta_3' => 'Estado de cuenta · Mes 3',
         ];
+
+        if (! empty($documents['estado_cuenta']) && empty($documents['estado_cuenta_1'])) {
+            $documents['estado_cuenta_1'] = true;
+        }
 
         return collect($labels)
             ->map(fn (string $label, string $slot) => [

@@ -145,12 +145,46 @@ class PublicController extends Controller
             ->with(['brand', 'model', 'version', 'status', 'agency', 'owner.profile']);
 
         $query->when($filters['q'] ?? null, function (Builder $query, string $q) {
-            $term = '%'.trim($q).'%';
-            $query->where(function (Builder $query) use ($term) {
-                $query->whereLike('description', $term)
-                    ->orWhereHas('brand', fn (Builder $query) => $query->whereLike('name', $term))
-                    ->orWhereHas('model', fn (Builder $query) => $query->whereLike('name', $term));
-            });
+            $stopwords = ['de', 'del', 'la', 'el', 'los', 'las', 'en', 'con', 'para', 'hasta', 'menos', 'por', 'un', 'una', 'y', 'o', 'al'];
+            $tokens = collect(preg_split('/\s+/u', mb_strtolower(trim($q))) ?: [])
+                ->map(fn (string $token) => trim($token, " .,;:\t\n\r\0\x0B"))
+                ->filter(fn (string $token) => $token !== ''
+                    && ! in_array($token, $stopwords, true)
+                    && (mb_strlen($token) >= 2 || is_numeric($token)))
+                ->unique()
+                ->values();
+
+            if ($tokens->isEmpty()) {
+                $tokens = collect([trim($q)]);
+            }
+
+            foreach ($tokens as $token) {
+                $like = '%'.$token.'%';
+                $query->where(function (Builder $query) use ($token, $like) {
+                    $query->whereRaw('LOWER(COALESCE(description, \'\')) LIKE ?', [$like])
+                        ->orWhereHas('brand', fn (Builder $brand) => $brand
+                            ->whereRaw('LOWER(name) LIKE ?', [$like])
+                            ->orWhereRaw('LOWER(slug) LIKE ?', [$like]))
+                        ->orWhereHas('model', fn (Builder $model) => $model
+                            ->whereRaw('LOWER(name) LIKE ?', [$like]))
+                        ->orWhereHas('version', fn (Builder $version) => $version
+                            ->whereRaw('LOWER(name) LIKE ?', [$like]));
+
+                    if (is_numeric($token) && mb_strlen($token) === 4) {
+                        $query->orWhere('year', (int) $token);
+                    }
+                });
+            }
+
+            if (! empty($q)) {
+                $fullLike = '%'.mb_strtolower(trim($q)).'%';
+                $query->orderByRaw(
+                    '(CASE WHEN EXISTS (SELECT 1 FROM car_brands b WHERE b.id = cars.brand_id AND (LOWER(b.name) LIKE ? OR LOWER(b.slug) LIKE ?)) THEN 4 ELSE 0 END'
+                    .' + CASE WHEN EXISTS (SELECT 1 FROM car_models m WHERE m.id = cars.model_id AND LOWER(m.name) LIKE ?) THEN 3 ELSE 0 END'
+                    .' + CASE WHEN EXISTS (SELECT 1 FROM car_versions v WHERE v.id = cars.version_id AND LOWER(v.name) LIKE ?) THEN 2 ELSE 0 END) DESC',
+                    [$fullLike, $fullLike, $fullLike, $fullLike],
+                );
+            }
         });
 
         $query->when($filters['brand'] ?? null, fn (Builder $query, string $brand) => $query->whereRelation('brand', 'slug', $brand));
@@ -190,7 +224,7 @@ class PublicController extends Controller
                 ],
             ],
             'options' => $this->catalogOptions(),
-            'externalCars' => $this->externalSearch->cached($request->user(), 24)['results'],
+            'externalCars' => $this->externalSearch->cached($request->user(), 30)['results'],
             'smartSearch' => $request->boolean('smart'),
             'seo' => $seo,
         ]);

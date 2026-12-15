@@ -217,7 +217,9 @@ it('submits a credit application with files and notifies by email', function () 
         'total_to_pay' => 1,
         'ine' => UploadedFile::fake()->create('ine.pdf', 500, 'application/pdf'),
         'domicilio' => UploadedFile::fake()->create('domicilio.pdf', 500, 'application/pdf'),
-        'estado_cuenta' => UploadedFile::fake()->create('ingresos.pdf', 500, 'application/pdf'),
+        'estado_cuenta_1' => UploadedFile::fake()->create('ingresos-1.pdf', 500, 'application/pdf'),
+        'estado_cuenta_2' => UploadedFile::fake()->create('ingresos-2.pdf', 500, 'application/pdf'),
+        'estado_cuenta_3' => UploadedFile::fake()->create('ingresos-3.pdf', 500, 'application/pdf'),
     ];
 
     $response = $this->actingAs($user)
@@ -233,7 +235,7 @@ it('submits a credit application with files and notifies by email', function () 
     $application = CreditApplication::where('email', 'juan.perez@example.com')->first();
     expect($application)->not->toBeNull()
         ->and($application->status)->toBe('en_revision')
-        ->and($application->documents)->toHaveCount(3)
+        ->and($application->documents)->toHaveCount(5)
         ->and($application->financiera_id)->toBe($financiera->getKey())
         ->and($application->service_fee)->toBeGreaterThan(0)
         ->and($application->score)->not->toBe(999)

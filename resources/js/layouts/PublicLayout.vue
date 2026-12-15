@@ -6,6 +6,7 @@ import Navbar from '@/components/site/Navbar.vue';
 import Footer from '@/components/site/Footer.vue';
 import CompareBar from '@/components/site/CompareBar.vue';
 import MobileBottomNav from '@/components/site/MobileBottomNav.vue';
+import SitePopups from '@/components/site/SitePopups.vue';
 
 const page = usePage<{ flash: { success?: string; error?: string } }>();
 
@@ -27,6 +28,7 @@ watch(
         </main>
         <Footer />
         <CompareBar />
+        <SitePopups />
         <MobileBottomNav />
         <Toaster position="top-center" rich-colors />
     </div>

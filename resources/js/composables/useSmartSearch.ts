@@ -1,6 +1,8 @@
 const ALLOWED_FILTERS = [
     'q',
     'brand',
+    'model',
+    'version',
     'body',
     'transmission',
     'fuel',

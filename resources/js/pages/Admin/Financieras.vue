@@ -19,6 +19,7 @@ interface FinancieraItem {
     max_vehicle_age: number | null;
     requires_membership: boolean;
     aplica_para: string | null;
+    url: string | null;
     tasa_min: number | null;
     tasa_max: number | null;
     cat_min: number | null;
@@ -45,6 +46,7 @@ const form = reactive({
     max_vehicle_age: '' as number | string,
     requires_membership: false,
     aplica_para: '',
+    url: '',
     tasa_min: '' as number | string,
     tasa_max: '' as number | string,
     cat_min: '' as number | string,
@@ -62,7 +64,7 @@ const form = reactive({
 const reset = () => {
     editingId.value = null;
     Object.assign(form, {
-        nombre: '', slug: '', tipo: 'banco', vehicle_condition: 'any', brand_scope: '', max_vehicle_age: '', requires_membership: false, aplica_para: '', tasa_min: '', tasa_max: '', cat_min: '', cat_max: '',
+        nombre: '', slug: '', tipo: 'banco', vehicle_condition: 'any', brand_scope: '', max_vehicle_age: '', requires_membership: false, aplica_para: '', url: '', tasa_min: '', tasa_max: '', cat_min: '', cat_max: '',
         enganche_pct: '', plazo_max: '', score_min: '', destacado: false, contacto: '', notas: '', orden: 0, activo: true,
     });
 };
@@ -78,6 +80,7 @@ const edit = (item: FinancieraItem) => {
         max_vehicle_age: item.max_vehicle_age ?? '',
         requires_membership: item.requires_membership,
         aplica_para: item.aplica_para ?? '',
+        url: item.url ?? '',
         tasa_min: item.tasa_min ?? '',
         tasa_max: item.tasa_max ?? '',
         cat_min: item.cat_min ?? '',
@@ -143,6 +146,7 @@ const destroy = (item: FinancieraItem) => {
                         <label class="flex items-center gap-2 pt-6 text-sm"><input v-model="form.requires_membership" type="checkbox" /> Requiere membresía</label>
                     </div>
                     <div><Label>Aplica para</Label><Input v-model="form.aplica_para" class="mt-1.5" placeholder="Autos nuevos y seminuevos" /></div>
+                    <div><Label>URL del sitio</Label><Input v-model="form.url" class="mt-1.5" placeholder="https://www.ejemplo.com" /></div>
                     <div class="grid grid-cols-2 gap-3">
                         <div><Label>Tasa mín.</Label><Input v-model.number="form.tasa_min" type="number" step="0.01" class="mt-1.5" /></div>
                         <div><Label>Tasa máx.</Label><Input v-model.number="form.tasa_max" type="number" step="0.01" class="mt-1.5" /></div>

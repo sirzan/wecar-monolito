@@ -49,7 +49,7 @@ class CreditApplicationService
                 'submitted_at' => now(),
             ]);
 
-            foreach (['ine', 'domicilio', 'estado_cuenta'] as $slot) {
+            foreach (CreditDocumentService::SLOTS as $slot) {
                 if (isset($files[$slot])) {
                     $this->documents->store($user, $slot, $files[$slot], $application);
                 } elseif (in_array($slot, $reuse, true)) {
