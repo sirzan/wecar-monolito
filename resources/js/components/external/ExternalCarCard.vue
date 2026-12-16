@@ -80,7 +80,7 @@ const toggleCompare = () => {
     });
 
     if (!wasCompared && window.location.pathname !== '/comprar' && window.location.pathname !== '/comparar') {
-        router.visit('/comprar');
+        router.visit('/comprar?external=1');
     }
 };
 

@@ -616,6 +616,7 @@ class ExternalCarNormalizer
         }
 
         $matchedCount = 0;
+        $unmatchedShortTokens = [];
 
         foreach ($queryTokens as $index => $token) {
             $variants = [$token];
@@ -642,9 +643,19 @@ class ExternalCarNormalizer
 
             if ($matched) {
                 $matchedCount++;
-            } elseif ($index === 0 && count($queryTokens) <= 3) {
-                return false;
+            } else {
+                if (strlen($token) === 1) {
+                    $unmatchedShortTokens[] = $token;
+                }
+
+                if ($index === 0 && count($queryTokens) <= 3) {
+                    return false;
+                }
             }
+        }
+
+        if ($unmatchedShortTokens !== []) {
+            return false;
         }
 
         if (count($queryTokens) <= 2) {
@@ -720,6 +731,52 @@ class ExternalCarNormalizer
         return substr(hash('sha256', strtolower(trim($sourceUrl))), 0, 32);
     }
 
+    public function listingIdentity(string $sourceUrl, string $platformId): string
+    {
+        $cleanUrl = $this->cleanUrl($sourceUrl);
+
+        if ($cleanUrl === null) {
+            return '';
+        }
+
+        $path = (string) (parse_url($cleanUrl, PHP_URL_PATH) ?: '');
+        $query = (string) (parse_url($cleanUrl, PHP_URL_QUERY) ?: '');
+        $id = null;
+
+        $id = match ($platformId) {
+            'mercadolibre' => $this->matchListingId(
+                $path,
+                ['/mlm-?(\d{6,})/i', '/(?:^|[\/_-])(\d{6,})(?:$|[\/_-])/i'],
+            ),
+            'kavak' => $this->matchListingId(
+                $path.'?'.$query,
+                ['/-id-(\d+)/i', '/(?:^|[?&])id=(\d{4,})/i', '/(?:^|[\/_-])(\d{5,})(?:$|[\/_-])/i'],
+            ),
+            'seminuevos' => $this->matchListingId(
+                $path,
+                ['/(?:^|[\/_-])(\d{5,})(?:\.html)?\/?$/i'],
+            ),
+            'autocosmos' => $this->matchListingId(
+                $query,
+                ['/(?:^|&)id=(\d{4,})(?:&|$)/i'],
+            ),
+            'facebook' => $this->matchListingId(
+                $path,
+                ['/\/marketplace\/item\/(\d+)/i'],
+            ),
+            default => $this->matchListingId(
+                $path,
+                ['/(?:^|[\/_-])(\d{5,})(?:$|[\/_-])/i'],
+            ),
+        };
+
+        if ($id !== null && ! $this->isCalendarYear($id)) {
+            return strtolower($platformId).':'.$id;
+        }
+
+        return strtolower($platformId).':'.strtolower((string) preg_replace('/[?#].*$/', '', $cleanUrl));
+    }
+
     /**
      * @param  array<int, array<string, mixed>>  $cars
      * @return array<int, array<string, mixed>>
@@ -778,46 +835,80 @@ class ExternalCarNormalizer
             return $this->sortByPlatform($cars);
         }
 
-        $versionTokens = is_string($specs['version'] ?? null) && trim($specs['version']) !== ''
+        usort($cars, function (array $left, array $right) use ($specs): int {
+            $scoreDifference = $this->relevanceScore($right, $specs) <=> $this->relevanceScore($left, $specs);
+
+            if ($scoreDifference !== 0) {
+                return $scoreDifference;
+            }
+
+            return $this->platformPriority((string) ($left['platformId'] ?? ''))
+                <=> $this->platformPriority((string) ($right['platformId'] ?? ''));
+        });
+
+        return array_values($cars);
+    }
+
+    /**
+     * @param  array<string, mixed>  $car
+     * @param  array<string, mixed>  $specs
+     */
+    private function relevanceScore(array $car, array $specs): int
+    {
+        $title = Str::lower(Str::ascii((string) ($car['title'] ?? '')));
+        $sourceUrl = Str::lower(Str::ascii((string) ($car['sourceUrl'] ?? '')));
+        $location = Str::lower(Str::ascii((string) ($car['location'] ?? '')));
+        $haystack = $title.' '.$sourceUrl.' '.$location;
+        $tokens = array_values(array_filter(
+            preg_split('/[^a-z0-9]+/', $haystack) ?: [],
+        ));
+        $compact = preg_replace('/[^a-z0-9]/', '', $haystack) ?? '';
+        $score = 0;
+
+        $queryTokens = $this->extractQueryTokens(trim(implode(' ', array_filter([
+            $specs['brand'] ?? null,
+            $specs['model'] ?? null,
+        ]))));
+
+        foreach ($queryTokens as $token) {
+            if (in_array($token, $tokens, true)) {
+                $score += 12;
+            } elseif (strlen($token) >= 4 && str_contains($compact, $token)) {
+                $score += 6;
+            }
+        }
+
+        if (is_numeric($specs['year'] ?? null) && (int) ($car['year'] ?? 0) === (int) $specs['year']) {
+            $score += 20;
+        }
+
+        $versionTokens = is_string($specs['version'] ?? null)
             ? $this->extractQueryTokens($specs['version'])
             : [];
-        $cityNeedle = is_string($specs['city'] ?? null) && trim($specs['city']) !== ''
-            ? Str::lower(Str::ascii(trim($specs['city'])))
-            : '';
 
-        return collect($cars)
-            ->sortBy(function (array $car) use ($versionTokens, $cityNeedle): string {
-                $haystack = Str::lower(Str::ascii(
-                    (string) ($car['title'] ?? '').' '.(string) ($car['sourceUrl'] ?? '').' '.(string) ($car['location'] ?? '')
-                ));
+        foreach ($versionTokens as $token) {
+            if (in_array($token, $tokens, true)) {
+                $score += 10;
+            }
+        }
 
-                $versionMiss = 0;
+        if (is_string($specs['city'] ?? null) && trim($specs['city']) !== '') {
+            $city = Str::lower(Str::ascii(trim($specs['city'])));
 
-                if ($versionTokens !== []) {
-                    $matchedVersion = 0;
+            if (str_contains($location, $city) || str_contains($title, $city)) {
+                $score += 10;
+            }
+        }
 
-                    foreach ($versionTokens as $token) {
-                        if (str_contains($haystack, $token)) {
-                            $matchedVersion++;
-                        }
-                    }
+        if (filled($car['imageUrl'] ?? null)) {
+            $score += 2;
+        }
 
-                    $versionMiss = $matchedVersion > 0 ? 0 : 1;
-                }
+        if (is_numeric($car['price'] ?? null)) {
+            $score++;
+        }
 
-                $cityMiss = ($cityNeedle !== '' && ! str_contains($haystack, $cityNeedle)) ? 1 : 0;
-
-                return sprintf(
-                    '%d-%d-%d-%d-%02d',
-                    filled($car['imageUrl'] ?? null) ? 0 : 1,
-                    is_numeric($car['price'] ?? null) ? 0 : 1,
-                    $versionMiss,
-                    $cityMiss,
-                    $this->platformPriority((string) ($car['platformId'] ?? '')),
-                );
-            })
-            ->values()
-            ->all();
+        return $score;
     }
 
     /**
@@ -1696,12 +1787,26 @@ class ExternalCarNormalizer
                 }
             }
 
-            if (strlen($part) >= 2 || is_numeric($part)) {
+            if (strlen($part) >= 2 || is_numeric($part) || ! in_array($part, ['a', 'i'], true)) {
                 $tokens[] = $part;
             }
         }
 
         return array_values(array_unique($tokens));
+    }
+
+    /**
+     * @param  array<int, string>  $patterns
+     */
+    private function matchListingId(string $value, array $patterns): ?string
+    {
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $value, $matches) === 1 && isset($matches[1])) {
+                return (string) $matches[1];
+            }
+        }
+
+        return null;
     }
 
     private function extractPriceFromText(string $text): ?int

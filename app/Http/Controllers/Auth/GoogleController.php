@@ -59,6 +59,7 @@ class GoogleController extends Controller
         }
 
         $user = User::query()->firstOrNew(['email' => $email]);
+        $isNewUser = ! $user->exists;
 
         if ($user->exists && ! $user->is_active) {
             return redirect()->route('login')->with('error', 'Esta cuenta está desactivada.');

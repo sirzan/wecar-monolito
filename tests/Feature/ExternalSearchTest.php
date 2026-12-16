@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\ExternalSearch\ExternalCarNormalizer;
 use App\Services\ExternalSearch\ExternalPlatformConfig;
 use App\Services\ExternalSearch\ExternalSearchCacheService;
+use App\Services\ExternalSearch\OpenAiStructurer;
 use App\Services\MembershipService;
 use App\Services\PaymentService;
 use App\Services\SearchCouponService;
@@ -1715,4 +1716,95 @@ it('keeps apify facebook marketplace listings even when facebook redirects serve
         ->and($results[0]['price'])->toBe(415000)
         ->and($results[0]['year'])->toBe(2018)
         ->and($results[0]['location'])->toBe('Monterrey, Nuevo León');
+});
+
+it('deduplicates equivalent external listing urls by platform listing id', function () {
+    $normalizer = app(ExternalCarNormalizer::class);
+
+    $first = $normalizer->listingIdentity(
+        'https://auto.mercadolibre.com.mx/MLM-123456789-toyota-corolla-2022-_JM',
+        'mercadolibre',
+    );
+    $second = $normalizer->listingIdentity(
+        'https://www.mercadolibre.com.mx/MLM123456789?utm_source=search',
+        'mercadolibre',
+    );
+
+    expect($first)->toBe('mercadolibre:123456789')
+        ->and($second)->toBe($first);
+});
+
+it('requires short model tokens when filtering structured external searches', function () {
+    $normalizer = app(ExternalCarNormalizer::class);
+    $base = [
+        'year' => 2022,
+        'sourceUrl' => 'https://www.seminuevos.com/vehicle/mercedes-clase-c-2022/4850785',
+        'platformId' => 'seminuevos',
+    ];
+
+    expect($normalizer->matchesQuery(
+        [...$base, 'title' => 'Mercedes-Benz Clase C 2022'],
+        'Mercedes-Benz Clase C 2022',
+        ['brand' => 'Mercedes-Benz', 'model' => 'Clase C', 'year' => 2022],
+    ))->toBeTrue()
+        ->and($normalizer->matchesQuery(
+            [
+                ...$base,
+                'title' => 'Mercedes-Benz Clase A 2022',
+                'sourceUrl' => 'https://www.seminuevos.com/vehicle/mercedes-clase-a-2022/4850785',
+            ],
+            'Mercedes-Benz Clase C 2022',
+            ['brand' => 'Mercedes-Benz', 'model' => 'Clase C', 'year' => 2022],
+        ))->toBeFalse();
+});
+
+it('preserves all gallery photos returned by the external structurer', function () {
+    config()->set('services.openai.key', 'test-key');
+
+    Http::fake([
+        'https://api.openai.com/*' => Http::response([
+            'choices' => [[
+                'message' => [
+                    'content' => json_encode([
+                        'cars' => [[
+                            'title' => 'Toyota Corolla 2022',
+                            'price' => 300000,
+                            'year' => 2022,
+                            'km' => 45000,
+                            'location' => 'Monterrey',
+                            'imageUrl' => 'https://images.latamautos.com/thumbs/corolla-main.jpg',
+                            'gallery' => [
+                                'https://images.latamautos.com/thumbs/corolla-side.jpg',
+                                'https://images.latamautos.com/thumbs/corolla-interior.jpg',
+                            ],
+                            'sourceUrl' => 'https://www.seminuevos.com/vehicle/autos-toyota-corolla-2022/4850785',
+                        ]],
+                    ], JSON_UNESCAPED_UNICODE),
+                ],
+            ]],
+        ]),
+    ]);
+
+    $results = app(OpenAiStructurer::class)->structure(
+        [[
+            'url' => 'https://www.seminuevos.com/vehicle/autos-toyota-corolla-2022/4850785',
+            'title' => 'Toyota Corolla 2022',
+            'content' => 'https://www.seminuevos.com/vehicle/autos-toyota-corolla-2022/4850785',
+            'links' => ['https://www.seminuevos.com/vehicle/autos-toyota-corolla-2022/4850785'],
+            'images' => [],
+        ]],
+        [
+            'id' => 'seminuevos',
+            'name' => 'Seminuevos.com',
+            'domain' => 'seminuevos.com',
+        ],
+        'Toyota Corolla 2022',
+    );
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['imageUrl'])->toBe('https://images.latamautos.com/thumbs/corolla-main.jpg')
+        ->and($results[0]['gallery'])->toEqual([
+            'https://images.latamautos.com/thumbs/corolla-side.jpg',
+            'https://images.latamautos.com/thumbs/corolla-interior.jpg',
+        ]);
 });

@@ -533,7 +533,12 @@ class PublicController extends Controller
             ->values()
             ->map(fn (Car $car) => (new CarResource($car))->resolve($request));
 
-        $externalCars = collect($this->externalSearch->cached($request->user(), 60)['results'])
+        $externalIds = $ids
+            ->filter(fn (string $id): bool => strlen($id) === 32)
+            ->values()
+            ->all();
+
+        $externalCars = collect($this->externalSearch->cachedByIds($request->user(), $externalIds)['results'])
             ->filter(fn (array $car) => $ids->contains($car['id']))
             ->map(fn (array $car) => [
                 'id' => $car['id'],

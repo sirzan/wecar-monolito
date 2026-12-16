@@ -211,7 +211,10 @@ class ExternalSearchService
             }
         }
 
-        $verifyLimit = min(22, $targetResults + 7);
+        $verifyLimit = max(
+            $targetResults,
+            min(60, (int) config('external_search.verification_limit', $targetResults + 15)),
+        );
         $candidates = $this->normalizer->balanceByPlatform(
             $this->dedupeBySourceUrl(array_values($this->normalizer->withIds($cars))),
             $verifyLimit,
@@ -259,6 +262,20 @@ class ExternalSearchService
     {
         $unlimited = $this->hasUnlimitedAccess($user);
         $cars = $this->cache->recentCars(max(1, min(60, $limit)));
+
+        return [
+            'results' => $this->normalizer->toClient($cars, $unlimited),
+        ];
+    }
+
+    /**
+     * @param  array<int, string>  $externalIds
+     * @return array<string, mixed>
+     */
+    public function cachedByIds(?User $user, array $externalIds): array
+    {
+        $unlimited = $this->hasUnlimitedAccess($user);
+        $cars = $this->cache->listingsByExternalIds($externalIds);
 
         return [
             'results' => $this->normalizer->toClient($cars, $unlimited),
@@ -356,7 +373,10 @@ class ExternalSearchService
 
         return array_values(array_filter($cars, function (array $car) use (&$seen): bool {
             $url = mb_strtolower(trim((string) ($car['sourceUrl'] ?? '')));
-            $key = preg_replace('/[?#].*$/', '', $url) ?: (string) ($car['id'] ?? '');
+            $key = $this->normalizer->listingIdentity(
+                $url,
+                (string) ($car['platformId'] ?? ''),
+            ) ?: (preg_replace('/[?#].*$/', '', $url) ?: (string) ($car['id'] ?? ''));
 
             if ($key === '' || isset($seen[$key])) {
                 return false;

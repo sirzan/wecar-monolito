@@ -367,11 +367,11 @@ const clearExternalFallback = () => {
     }
 };
 
-const scheduleExternalSearchIfEmpty = (total: number, requestVersion: number) => {
+const scheduleExternalSearchIfEmpty = (total: number, requestVersion: number, force = false) => {
     clearExternalFallback();
     externalFallbackPending.value = false;
 
-    if (total > 0 || requestVersion !== catalogRequestVersion) return;
+    if ((!force && total > 0) || requestVersion !== catalogRequestVersion || !externalSearch.enabled.value) return;
 
     externalFallbackPending.value = true;
 
@@ -381,7 +381,7 @@ const scheduleExternalSearchIfEmpty = (total: number, requestVersion: number) =>
         if (requestVersion !== catalogRequestVersion) return;
 
         if (externalSearch.loading.value) {
-            scheduleExternalSearchIfEmpty(total, requestVersion);
+            scheduleExternalSearchIfEmpty(total, requestVersion, force);
 
             return;
         }
@@ -684,7 +684,7 @@ const apply = (immediate = false, allowExternalFallback = false) => {
                     const localTotal = pageProps.cars?.meta?.total ?? 0;
                     const externalCount = pageProps.externalTotal ?? pageProps.externalCars?.length ?? 0;
                     if (allowExternalFallback) {
-                        scheduleExternalSearchIfEmpty(localTotal + externalCount, requestVersion);
+                        scheduleExternalSearchIfEmpty(localTotal + externalCount, requestVersion, allowExternalFallback);
                     }
                 },
             });

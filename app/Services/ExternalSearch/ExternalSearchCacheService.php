@@ -111,7 +111,12 @@ class ExternalSearchCacheService
             $car['title'] = $title;
             $car['id'] = $this->normalizer->externalId($sourceUrl);
 
-            $clean[$sourceUrl] = $car;
+            $identity = $this->normalizer->listingIdentity(
+                $sourceUrl,
+                (string) ($car['platformId'] ?? ''),
+            ) ?: $sourceUrl;
+
+            $clean[$identity] = $car;
         }
 
         return array_values($clean);
@@ -252,6 +257,28 @@ class ExternalSearchCacheService
         }
 
         return $cars;
+    }
+
+    /**
+     * @param  array<int, string>  $externalIds
+     * @return array<int, array<string, mixed>>
+     */
+    public function listingsByExternalIds(array $externalIds): array
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('strval', $externalIds),
+            static fn (string $id): bool => $id !== '',
+        )));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        return $this->formatListingRows(
+            ExternalListing::query()
+                ->whereIn('external_id', $ids)
+                ->get(),
+        );
     }
 
     /**

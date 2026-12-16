@@ -114,7 +114,9 @@ const toggleCompare = () => {
         model: props.car.model,
     });
 
-    if (!wasCompared && window.location.pathname !== '/comprar' && window.location.pathname !== '/comparar') {
+    if (!wasCompared && isExternal.value && window.location.pathname !== '/comprar' && window.location.pathname !== '/comparar') {
+        router.visit('/comprar?external=1');
+    } else if (!wasCompared && window.location.pathname !== '/comprar' && window.location.pathname !== '/comparar') {
         router.visit('/comprar');
     }
 };
