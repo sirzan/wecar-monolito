@@ -68,10 +68,10 @@ const valueFor = (car: CompareCar, key: (typeof rows)[number]['key']) => {
 <template>
     <SeoHead :title="seo.title" :description="seo.description" :canonical="seo.canonical" />
 
-    <section class="bg-gradient-hero px-4 py-10 sm:px-6">
+    <section class="bg-gradient-hero px-4 py-6 sm:px-6">
         <div class="mx-auto max-w-7xl">
-            <h1 class="page-title text-secondary">Comparar autos</h1>
-            <p class="page-subtitle mt-3 text-muted-foreground">Hasta 3 autos lado a lado.</p>
+            <h1 class="text-2xl font-black text-secondary sm:text-3xl">Comparar autos</h1>
+            <p class="mt-1.5 text-sm text-muted-foreground">Hasta 3 autos lado a lado.</p>
             <Link
                 href="/comprar"
                 class="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-4 py-2 text-xs font-bold text-secondary transition hover:border-primary/40 hover:text-primary"
@@ -95,20 +95,20 @@ const valueFor = (car: CompareCar, key: (typeof rows)[number]['key']) => {
             <Button variant="ghost" size="sm" @click="clear">Limpiar comparador</Button>
         </div>
 
-        <div class="mt-4 overflow-x-auto rounded-3xl border border-border bg-card shadow-soft">
-            <table class="w-full min-w-[640px] border-collapse text-sm">
+        <div class="mt-4 overflow-hidden rounded-3xl border border-border bg-card shadow-soft sm:overflow-x-auto">
+            <table class="w-full table-fixed border-collapse text-[10px] sm:min-w-[640px] sm:table-auto sm:text-sm">
                 <thead>
                     <tr>
-                        <th class="w-40 border-b border-border p-4 text-left text-xs uppercase tracking-wide text-muted-foreground">Auto</th>
-                        <th v-for="car in cars" :key="car.id" class="min-w-56 border-b border-l border-border p-4 align-top">
+                        <th class="hidden w-40 border-b border-border p-4 text-left text-xs uppercase tracking-wide text-muted-foreground sm:table-cell">Auto</th>
+                        <th v-for="car in cars" :key="car.id" class="min-w-0 border-b border-l border-border p-1.5 align-top sm:min-w-56 sm:p-4">
                             <div class="relative">
-                                <button class="absolute right-0 top-0 grid h-7 w-7 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-destructive" aria-label="Quitar" @click="remove(car.id)">
-                                    <X class="h-4 w-4" />
+                                <button class="absolute right-0 top-0 grid h-5 w-5 place-items-center rounded-full bg-background/80 text-muted-foreground hover:bg-accent hover:text-destructive sm:h-7 sm:w-7" aria-label="Quitar" @click="remove(car.id)">
+                                    <X class="h-3 w-3 sm:h-4 sm:w-4" />
                                 </button>
                                 <Link :href="car.url">
-                                    <img v-if="car.image" :src="car.image" :alt="car.title" class="h-32 w-full rounded-xl object-cover" />
-                                    <div v-else class="grid h-32 place-items-center rounded-xl bg-muted text-muted-foreground">Sin imagen</div>
-                                    <p class="mt-3 text-left font-bold text-secondary">{{ car.title }}</p>
+                                    <img v-if="car.image" :src="car.image" :alt="car.title" class="h-20 w-full rounded-lg object-cover sm:h-32 sm:rounded-xl" />
+                                    <div v-else class="grid h-20 place-items-center rounded-lg bg-muted text-muted-foreground sm:h-32 sm:rounded-xl">Sin imagen</div>
+                                    <p class="mt-1.5 line-clamp-2 text-left text-[10px] font-bold leading-tight text-secondary sm:mt-3 sm:text-base">{{ car.title }}</p>
                                 </Link>
                             </div>
                         </th>
@@ -116,21 +116,23 @@ const valueFor = (car: CompareCar, key: (typeof rows)[number]['key']) => {
                 </thead>
                 <tbody>
                     <tr v-for="row in rows" :key="row.key" class="odd:bg-muted/30">
-                        <th class="p-4 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ row.label }}</th>
-                        <td v-for="car in cars" :key="car.id" class="border-l border-border p-4 font-semibold text-secondary">
+                        <th class="hidden p-4 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground sm:table-cell">{{ row.label }}</th>
+                        <td v-for="car in cars" :key="car.id" class="border-l border-border p-1.5 text-[10px] font-semibold text-secondary sm:p-4 sm:text-sm">
+                            <span class="mb-0.5 block text-[8px] font-bold uppercase tracking-wide text-muted-foreground sm:hidden">{{ row.label }}</span>
                             {{ valueFor(car, row.key) }}
                         </td>
                     </tr>
                     <tr class="odd:bg-muted/30">
-                        <th class="p-4 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendedor</th>
-                        <td v-for="car in cars" :key="car.id" class="border-l border-border p-4 text-muted-foreground">
+                        <th class="hidden p-4 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground sm:table-cell">Vendedor</th>
+                        <td v-for="car in cars" :key="car.id" class="border-l border-border p-1.5 text-[10px] text-muted-foreground sm:p-4 sm:text-sm">
+                            <span class="mb-0.5 block text-[8px] font-bold uppercase tracking-wide text-muted-foreground sm:hidden">Vendedor</span>
                             {{ car.agency?.name ?? car.owner_name ?? 'Wecar' }}
                         </td>
                     </tr>
                     <tr>
-                        <th class="p-4" />
-                        <td v-for="car in cars" :key="car.id" class="border-l border-border p-4">
-                            <Button as="a" :href="car.url" class="w-full rounded-full">Ver auto</Button>
+                        <th class="hidden p-4 sm:table-cell" />
+                        <td v-for="car in cars" :key="car.id" class="border-l border-border p-1.5 sm:p-4">
+                            <Button as="a" :href="car.url" class="h-7 w-full rounded-full px-1 text-[9px] sm:h-9 sm:px-4 sm:text-xs">Ver auto</Button>
                         </td>
                     </tr>
                 </tbody>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { GitCompare, Heart, Landmark, MapPin, Share2 } from '@lucide/vue';
+import { router } from '@inertiajs/vue3';
+import { ExternalLink, GitCompare, Heart, Landmark, MapPin, Share2 } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import CarPhotoStrip from '@/components/site/CarPhotoStrip.vue';
 import FinanciarAutoDialog from '@/components/credito/FinanciarAutoDialog.vue';
@@ -31,6 +32,7 @@ const slides = computed(() => {
 
 const compared = computed(() => compare.has(props.car.id));
 const detailUrl = computed(() => props.car.url || `/auto-externo/${props.car.slug || props.car.id}`);
+const adUrl = computed(() => props.car.sourceUrl || detailUrl.value);
 const approxMonthly = (price: number) => estimatedMonthlyFromPrice(price);
 
 const financeCar = computed(() => ({
@@ -67,6 +69,8 @@ const share = async () => {
 };
 
 const toggleCompare = () => {
+    const wasCompared = compare.has(props.car.id);
+
     compare.toggle({
         id: props.car.id,
         title: props.car.title,
@@ -74,6 +78,10 @@ const toggleCompare = () => {
         brand: props.car.title.split(' ')[0] ?? null,
         model: props.car.title.split(' ').slice(1, 3).join(' ') || null,
     });
+
+    if (!wasCompared && window.location.pathname !== '/comprar' && window.location.pathname !== '/comparar') {
+        router.visit('/comprar?external=1');
+    }
 };
 
 const openDetail = (event: MouseEvent) => {
@@ -139,13 +147,12 @@ const openDetail = (event: MouseEvent) => {
                 <p v-if="car.location" class="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground sm:text-xs">
                     <MapPin class="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" /> {{ car.location }}
                 </p>
-                <p class="mt-0.5 text-[9px] font-semibold text-muted-foreground sm:text-[11px]">Anuncio de {{ car.platformName || 'otra plataforma' }}</p>
             </div>
 
-            <div class="mt-auto flex w-full items-center gap-2 pt-1.5 sm:pt-3">
+            <div class="mt-auto flex w-full flex-col gap-1.5 pt-1.5 sm:pt-3">
                 <button
                     type="button"
-                    class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] font-bold transition-all sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
+                    class="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-full border px-3 text-[11px] font-bold transition-all sm:h-9 sm:text-xs"
                     :class="cn(
                         compared
                             ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90'
@@ -154,10 +161,24 @@ const openDetail = (event: MouseEvent) => {
                     @click="toggleCompare"
                 >
                     <GitCompare class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                    {{ compared ? 'Quitar' : 'Comparar auto' }}
+                    {{ compared ? 'Quitar del comparador' : 'Comparar auto' }}
                 </button>
-                <Button variant="secondary" size="icon" class="h-8 w-8 shrink-0 rounded-full sm:h-10 sm:w-10" title="Solicitar financiamiento" aria-label="Solicitar financiamiento" @click="financeOpen = true">
-                    <Landmark class="h-4 w-4 sm:h-5 sm:w-5" />
+                <Button
+                    as="a"
+                    :href="adUrl"
+                    :target="car.sourceUrl ? '_blank' : undefined"
+                    :rel="car.sourceUrl ? 'noopener noreferrer' : undefined"
+                    variant="outline"
+                    class="h-8 w-full gap-1.5 rounded-full border-border px-3 text-[11px] font-bold text-secondary sm:h-9 sm:text-xs"
+                    title="Ver anuncio"
+                    aria-label="Ver anuncio"
+                >
+                    <ExternalLink class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                    Ver anuncio
+                </Button>
+                <Button variant="secondary" class="h-8 w-full gap-1.5 rounded-full px-3 text-[11px] font-bold sm:h-9 sm:text-xs" title="Solicitar financiamiento" aria-label="Solicitar financiamiento" @click="financeOpen = true">
+                    <Landmark class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                    Solicitar financiamiento
                 </Button>
             </div>
         </div>

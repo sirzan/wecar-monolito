@@ -2,6 +2,7 @@ const ALLOWED_FILTERS = [
     'q',
     'brand',
     'model',
+    'version',
     'city',
     'body',
     'transmission',

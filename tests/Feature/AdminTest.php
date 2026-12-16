@@ -1,10 +1,12 @@
 <?php
 
+use App\Models\Agency;
 use App\Models\Car;
 use App\Models\CarBrand;
 use App\Models\CarModel;
 use App\Models\CarReport;
 use App\Models\CarStatus;
+use App\Models\CreditApplication;
 use App\Models\Financiera;
 use App\Models\Plan;
 use App\Models\SiteSetting;
@@ -311,4 +313,144 @@ it('supports full crud for financieras by uuid including politicas_url validatio
         ->assertRedirect();
 
     expect(Financiera::query()->whereKey($financiera->getKey())->exists())->toBeFalse();
+});
+
+it('validates and stores financiera website url and enforces role permissions on financieras', function () {
+    $this->seed();
+    $superadmin = adminUser('superadmin');
+    $manager = adminUser('manager');
+    $viewer = adminUser('viewer');
+
+    // Viewer no puede crear financieras
+    $this->actingAs($viewer)
+        ->post('/admin/financieras', [
+            'nombre' => 'No Permitido',
+            'tipo' => 'banco',
+            'vehicle_condition' => 'any',
+        ])
+        ->assertForbidden();
+
+    // Manager puede crear financiera con URL pública válida
+    $this->actingAs($manager)
+        ->post('/admin/financieras', [
+            'nombre' => 'Banco Seguro MX',
+            'tipo' => 'banco',
+            'vehicle_condition' => 'any',
+            'url' => '  https://www.bancoseguro.mx/auto  ',
+            'activo' => true,
+        ])
+        ->assertRedirect();
+
+    $financiera = Financiera::query()->where('slug', 'banco-seguro-mx')->firstOrFail();
+    expect($financiera->url)->toBe('https://www.bancoseguro.mx/auto');
+
+    // Rechaza URL privada (SSRF) e inválida
+    $this->actingAs($manager)
+        ->patch('/admin/financieras/'.$financiera->getKey(), [
+            'nombre' => 'Banco Seguro MX',
+            'slug' => $financiera->slug,
+            'tipo' => 'banco',
+            'vehicle_condition' => 'any',
+            'url' => 'http://127.0.0.1/admin',
+            'activo' => true,
+        ])
+        ->assertSessionHasErrors(['url']);
+
+    // Limpia URL a null si llega vacía
+    $this->actingAs($manager)
+        ->patch('/admin/financieras/'.$financiera->getKey(), [
+            'nombre' => 'Banco Seguro MX',
+            'slug' => $financiera->slug,
+            'tipo' => 'banco',
+            'vehicle_condition' => 'any',
+            'url' => '   ',
+            'activo' => true,
+        ])
+        ->assertRedirect();
+
+    expect($financiera->fresh()->url)->toBeNull();
+
+    // Manager NO puede eliminar financieras
+    $this->actingAs($manager)
+        ->delete('/admin/financieras/'.$financiera->getKey())
+        ->assertForbidden();
+
+    // Superadmin no puede eliminar si existen solicitudes asociadas
+    CreditApplication::query()->create([
+        'folio' => 'WC-ADMIN-TEST-01',
+        'financiera_id' => $financiera->getKey(),
+        'financiera_name' => $financiera->nombre,
+        'full_name' => 'Cliente Prueba',
+        'email' => 'cliente@example.com',
+        'phone' => '8112345678',
+        'car_brand' => 'Toyota',
+        'car_model' => 'Corolla',
+        'car_year' => 2022,
+        'car_price' => 300000,
+        'down_payment' => 60000,
+        'term_months' => 48,
+        'status' => 'nueva',
+    ]);
+
+    $this->actingAs($superadmin)
+        ->delete('/admin/financieras/'.$financiera->getKey())
+        ->assertSessionHasErrors(['financiera']);
+
+    expect(Financiera::query()->whereKey($financiera->getKey())->exists())->toBeTrue();
+});
+
+it('protects the last active superadmin and requires confirmation when deleting an agency owner', function () {
+    $this->seed();
+    $superadmin = adminUser('superadmin');
+    $inactiveSuperadmin = User::factory()->create(['email_verified_at' => now(), 'is_active' => false]);
+    $inactiveSuperadmin->assignRole('superadmin');
+
+    // No puede auto-eliminarse ni auto-editarse
+    $this->actingAs($superadmin)
+        ->delete('/admin/usuarios/'.$superadmin->getKey())
+        ->assertForbidden();
+
+    // Un segundo superadmin activo puede crearse; pero si queda solo un activo, no se puede desactivar
+    $secondActive = adminUser('superadmin');
+    $this->actingAs($secondActive)
+        ->patch('/admin/usuarios/'.$superadmin->getKey(), [
+            'roles' => ['superadmin'],
+            'is_active' => false,
+        ])
+        ->assertRedirect();
+
+    expect($superadmin->fresh()->is_active)->toBeFalse();
+
+    // Ahora dejamos solo a $superadmin como único superadmin activo (incluyendo cualquier superadmin del seeder)
+    $superadmin->update(['is_active' => true]);
+    User::query()->role('superadmin')->whereKeyNot($superadmin->getKey())->update(['is_active' => false]);
+
+    $this->actingAs($secondActive)
+        ->patch('/admin/usuarios/'.$superadmin->getKey(), [
+            'roles' => ['superadmin'],
+            'is_active' => false,
+        ])
+        ->assertSessionHasErrors(['roles']);
+
+    // Eliminar propietario de agencia exige confirm_agency
+    $agencyOwner = User::factory()->create(['email_verified_at' => now()]);
+    Agency::query()->create([
+        'owner_id' => $agencyOwner->getKey(),
+        'slug' => 'agencia-protegida',
+        'name' => 'Agencia Protegida',
+        'phone' => '8112345678',
+        'plan' => 'agencia',
+        'max_cars' => 10,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($superadmin)
+        ->delete('/admin/usuarios/'.$agencyOwner->getKey())
+        ->assertSessionHasErrors(['agency']);
+
+    $this->actingAs($superadmin)
+        ->delete('/admin/usuarios/'.$agencyOwner->getKey(), ['confirm_agency' => true])
+        ->assertRedirect();
+
+    expect(User::query()->whereKey($agencyOwner->getKey())->exists())->toBeFalse();
 });

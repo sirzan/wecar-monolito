@@ -8,11 +8,16 @@ export interface AssistantCarCard {
     title: string;
     brand?: string | null;
     model?: string | null;
+    version?: string | null;
     year?: number | null;
     price?: number | null;
     km?: number | null;
     location?: string | null;
     image?: string | null;
+    gallery?: string[];
+    body?: string | null;
+    transmission?: string | null;
+    fuel?: string | null;
     platformName: string;
     platformColor: string;
     platformInitials: string;
@@ -59,6 +64,7 @@ export interface AssistantMessage {
     financing?: AssistantFinancingSummary | null;
     quickReplies?: string[];
     catalogUrl?: string | null;
+    links?: { label: string; url: string }[];
     createdAt: number;
 }
 
@@ -79,6 +85,7 @@ interface AssistantApiResponse {
     financing?: AssistantFinancingSummary | null;
     quickReplies?: string[];
     catalogUrl?: string | null;
+    links?: { label: string; url: string }[];
     source?: 'ai' | 'fallback';
 }
 
@@ -139,6 +146,38 @@ function persistMessages(list: AssistantMessage[]): void {
     } catch {
         // Ignorar errores de cuota de almacenamiento
     }
+}
+
+function messagePayloadContent(message: AssistantMessage): string {
+    if (message.role === 'user') {
+        return message.content;
+    }
+
+    const facts: string[] = [];
+
+    if (message.cars && message.cars.length > 0) {
+        facts.push(
+            '[Datos verificados mostrados en esta respuesta: '
+            + message.cars.slice(0, 6).map((car) => [
+                car.title,
+                car.year ? `año ${car.year}` : null,
+                car.price && car.price > 0 ? `$${Math.round(car.price).toLocaleString('es-MX')} MXN` : 'precio no disponible',
+                car.km !== null && car.km !== undefined ? `${Math.round(car.km).toLocaleString('es-MX')} km` : null,
+                car.url,
+            ].filter(Boolean).join(' · ')).join(' | ')
+            + ']',
+        );
+    }
+
+    if (message.financing) {
+        facts.push(
+            `[Datos de simulación: precio $${Math.round(message.financing.price).toLocaleString('es-MX')} MXN, `
+            + `enganche ${message.financing.downPaymentPct}%, plazo ${message.financing.termMonths} meses, `
+            + `mensualidad estimada $${Math.round(message.financing.estimatedMonthly).toLocaleString('es-MX')} MXN]`,
+        );
+    }
+
+    return [message.content, ...facts].join('\n').slice(0, 600);
 }
 
 export function useAssistantChat() {
@@ -213,10 +252,10 @@ export function useAssistantChat() {
         }
 
         return [
+            '¿Qué servicios ofrece WeCar?',
+            '¿Cómo funciona comprar un auto?',
+            '¿Cómo puedo vender mi auto?',
             'Busco SUV automática hasta $400,000',
-            'Simular crédito con $60,000 de enganche',
-            '¿Qué financieras aceptan autos 2018?',
-            'Ver sedanes recientes en Monterrey o CDMX',
         ];
     });
 
@@ -269,7 +308,7 @@ export function useAssistantChat() {
         try {
             const payloadMessages = messages.value.slice(-MAX_API_HISTORY).map((item) => ({
                 role: item.role,
-                content: item.content,
+                content: messagePayloadContent(item),
             }));
 
             const response = await fetch('/api/assistant/chat', {
@@ -309,6 +348,7 @@ export function useAssistantChat() {
                 financing: data.financing ?? null,
                 quickReplies: Array.isArray(data.quickReplies) ? data.quickReplies : [],
                 catalogUrl: typeof data.catalogUrl === 'string' ? data.catalogUrl : null,
+                links: Array.isArray(data.links) ? data.links : [],
                 createdAt: Date.now(),
             };
 

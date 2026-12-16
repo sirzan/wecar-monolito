@@ -200,7 +200,7 @@ const jsonLd = [
     </section>
 
     <!-- 3. Catálogo destacado (Primera mitad) -->
-    <section v-if="firstHalfCars.length" class="mx-auto max-w-7xl px-4 pt-14 pb-8 sm:px-6">
+    <section v-if="firstHalfCars.length" class="mx-auto max-w-7xl px-4 pt-14 pb-5 sm:px-6">
         <div class="flex items-end justify-between gap-4">
             <div>
                 <p class="text-xs font-bold uppercase tracking-wider text-primary">Catálogo</p>
@@ -222,18 +222,18 @@ const jsonLd = [
 
     <!-- 3b. Autos externos y buscador inteligente (en el medio de la lista de autos) -->
     <section v-if="props.externalCars.length || externalSearch.enabled.value"
-        class="border-y border-border bg-muted/30 px-4 py-12 sm:px-6">
+        class="border-y border-border bg-muted/30 px-4 py-4 sm:py-6">
         <div class="mx-auto max-w-7xl">
-            <p class="text-xs font-bold uppercase tracking-wider text-primary">Búsqueda inteligente</p>
+            <p class="hidden text-xs font-bold uppercase tracking-wider text-primary lg:block">Búsqueda inteligente</p>
 
-            <div class="mt-4">
+            <div class="mt-3">
                 <SearchTokensCard :status="externalSearch.status.value" :on-search="searchExternal" />
             </div>
         </div>
     </section>
 
     <!-- 3c. Catálogo destacado (Segunda mitad) -->
-    <section v-if="secondHalfCars.length" class="mx-auto max-w-7xl px-4 pt-8 pb-14 sm:px-6">
+    <section v-if="secondHalfCars.length" class="mx-auto max-w-7xl px-4 pt-5 pb-14 sm:px-6">
         <div class="mt-2 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             <template v-for="item in secondHalfCars" :key="item.key">
                 <CarCard v-if="item.kind === 'local'" :car="item.car" />

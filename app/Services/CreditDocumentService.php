@@ -13,6 +13,8 @@ class CreditDocumentService
 {
     private const DISK = 'local';
 
+    public const SLOTS = ['ine', 'domicilio', 'estado_cuenta_1', 'estado_cuenta_2', 'estado_cuenta_3'];
+
     public function store(User $user, string $slot, UploadedFile $file, ?CreditApplication $application = null): CreditDocument
     {
         if ($file->getClientMimeType() !== 'application/pdf' || $file->getSize() > 5 * 1024 * 1024) {
@@ -69,9 +71,11 @@ class CreditDocumentService
 
     public function latestForUser(User $user, string $slot): ?CreditDocument
     {
+        $slots = $slot === 'estado_cuenta_1' ? [$slot, 'estado_cuenta'] : [$slot];
+
         return CreditDocument::query()
             ->where('user_id', $user->getKey())
-            ->where('slot', $slot)
+            ->whereIn('slot', $slots)
             ->latest()
             ->first();
     }
@@ -81,7 +85,7 @@ class CreditDocumentService
      */
     public function userDocuments(User $user): array
     {
-        return collect(['ine', 'domicilio', 'estado_cuenta'])
+        return collect(self::SLOTS)
             ->map(function (string $slot) use ($user) {
                 $document = $this->latestForUser($user, $slot);
 

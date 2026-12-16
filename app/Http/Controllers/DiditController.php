@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\DiditException;
 use App\Models\Profile;
 use App\Services\DiditService;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -51,6 +52,15 @@ class DiditController extends Controller
             };
 
             return response()->json(['error' => $message], $exception->statusCode === 429 ? 429 : 502);
+        } catch (ConnectionException $exception) {
+            Log::error('Didit session connection failed', [
+                'user_id' => $request->user()->getKey(),
+                'message' => $exception->getMessage(),
+            ]);
+
+            return response()->json([
+                'error' => 'No pudimos conectar con el servicio de verificación en este momento. Intenta de nuevo en unos segundos.',
+            ], 503);
         } catch (\Throwable $exception) {
             Log::error('Didit session request crashed', [
                 'user_id' => $request->user()->getKey(),
@@ -59,6 +69,45 @@ class DiditController extends Controller
 
             return response()->json(['error' => 'No se pudo iniciar la verificación de identidad.'], 502);
         }
+    }
+
+    public function syncStatus(Request $request): JsonResponse
+    {
+        if (! $this->didit->configured()) {
+            return response()->json(['error' => 'Didit no está configurado.'], 422);
+        }
+
+        $profile = $request->user()->profile;
+
+        if (! $profile || ! filled($profile->didit_session_id)) {
+            return response()->json([
+                'status' => $profile?->didit_status ?? 'unverified',
+                'updated' => false,
+                'message' => 'Aún no tienes una verificación iniciada.',
+            ]);
+        }
+
+        $decision = $this->didit->fetchDecision((string) $profile->didit_session_id);
+        $updated = false;
+
+        if ($decision) {
+            $updated = $this->didit->applyDecision($profile, $decision);
+            $profile->refresh();
+        }
+
+        $message = match ($profile->didit_status) {
+            'approved' => 'Tu identidad fue verificada correctamente.',
+            'in_review' => 'Tu verificación sigue en revisión. Te avisaremos en cuanto termine.',
+            'declined' => 'No pudimos verificar tu identidad. Puedes intentarlo de nuevo.',
+            'expired' => 'Tu sesión de verificación expiró. Puedes iniciar una nueva.',
+            default => 'Tu verificación aún está pendiente de completarse.',
+        };
+
+        return response()->json([
+            'status' => $profile->didit_status ?? 'unverified',
+            'updated' => $updated,
+            'message' => $message,
+        ]);
     }
 
     public function callback(Request $request): RedirectResponse

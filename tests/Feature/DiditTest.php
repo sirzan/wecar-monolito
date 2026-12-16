@@ -377,3 +377,76 @@ it('expires abandoned sessions during synchronization', function () {
         ->and($profile->didit_verified_at)->toBeNull()
         ->and(data_get($profile->metadata, 'didit.reason'))->toBe('stale_session');
 });
+
+it('omits non-https local callback urls when didit callback_url is not explicitly configured', function () {
+    config()->set('services.didit.api_key', 'didit-key');
+    config()->set('services.didit.workflow_id', 'workflow-local');
+    config()->set('services.didit.callback_url', null);
+    config()->set('app.url', 'http://192.168.18.104:8000');
+
+    Http::fake([
+        'https://verification.didit.me/v3/session/' => Http::response([
+            'session_id' => 'session-local-1',
+            'url' => 'https://verify.didit.me/session/local',
+            'status' => 'Not Started',
+        ], 201),
+    ]);
+
+    $this->actingAs(diditUser())
+        ->postJson('/api/didit/session')
+        ->assertOk()
+        ->assertJsonPath('session_id', 'session-local-1');
+
+    Http::assertSent(fn ($request) => $request->url() === 'https://verification.didit.me/v3/session/'
+        && ! array_key_exists('callback', $request->data())
+        && ! array_key_exists('callback_method', $request->data()));
+});
+
+it('returns 503 with a clear message when didit connection fails', function () {
+    config()->set('services.didit.api_key', 'didit-key');
+    config()->set('services.didit.workflow_id', 'workflow-conn');
+
+    Http::fake([
+        'https://verification.didit.me/v3/session/' => Http::failedConnection('Connection timed out'),
+    ]);
+
+    $this->actingAs(diditUser())
+        ->postJson('/api/didit/session')
+        ->assertStatus(503)
+        ->assertJsonPath('error', 'No pudimos conectar con el servicio de verificación en este momento. Intenta de nuevo en unos segundos.');
+});
+
+it('syncs an in-review session status on demand via api/didit/sync', function () {
+    config()->set('services.didit.api_key', 'didit-key');
+    config()->set('services.didit.workflow_id', 'workflow-sync');
+
+    Http::fake([
+        'https://verification.didit.me/v3/session/session-sync-1/decision/' => Http::response([
+            'session_id' => 'session-sync-1',
+            'status' => 'Approved',
+            'id_verifications' => [[
+                'status' => 'Approved',
+                'full_name' => 'Usuario Sync',
+                'warnings' => [],
+            ]],
+        ]),
+    ]);
+
+    $user = diditUser();
+    Profile::query()->create([
+        'user_id' => $user->getKey(),
+        'full_name' => $user->name,
+        'didit_session_id' => 'session-sync-1',
+        'didit_status' => 'in_review',
+    ]);
+
+    $this->actingAs($user)
+        ->postJson('/api/didit/sync')
+        ->assertOk()
+        ->assertJson([
+            'status' => 'approved',
+            'updated' => true,
+        ]);
+
+    expect(Profile::query()->where('user_id', $user->getKey())->firstOrFail()->didit_status)->toBe('approved');
+});

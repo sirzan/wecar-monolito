@@ -14,7 +14,7 @@ const open = ref(false);
 const favorites = useFavoritesStore();
 
 const links = [
-    { href: '/comprar', label: 'Comprar' },
+    { href: '/comprar', label: 'Catálogo' },
     { href: '/credito', label: 'Créditos' },
 ];
 
@@ -55,7 +55,7 @@ onMounted(() => void favorites.bootstrap());
                     class="gap-1.5 whitespace-nowrap text-[13.2px]"
                     :class="isActive('/comprar') ? 'ring-2 ring-primary/30' : ''"
                 >
-                    Comprar
+                    Catálogo
                 </Button>
                 <Button
                     as="a"

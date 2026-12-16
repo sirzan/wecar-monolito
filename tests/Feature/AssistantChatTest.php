@@ -308,6 +308,77 @@ it('falls back cleanly when openai api key is missing', function () {
         ->assertJsonPath('financing.termMonths', 36);
 });
 
+it('answers WeCar service questions through a verified information tool', function () {
+    config()->set('services.openai.key', 'test-openai-key');
+
+    Http::fake([
+        'https://api.openai.com/v1/chat/completions' => Http::sequence()
+            ->push([
+                'choices' => [[
+                    'message' => [
+                        'role' => 'assistant',
+                        'content' => null,
+                        'tool_calls' => [[
+                            'id' => 'call_info_1',
+                            'type' => 'function',
+                            'function' => [
+                                'name' => 'get_wecar_info',
+                                'arguments' => json_encode(['topic' => 'services']),
+                            ],
+                        ]],
+                    ],
+                ]],
+            ])
+            ->push([
+                'choices' => [[
+                    'message' => [
+                        'role' => 'assistant',
+                        'content' => json_encode([
+                            'reply' => 'WeCar te ayuda a comprar y vender autos, comparar opciones, consultar financiamiento y solicitar certificaciones y garantía.',
+                            'citations' => [
+                                ['label' => 'Comprar autos', 'url' => route('comprar')],
+                                ['label' => 'Fuente inventada', 'url' => 'https://fake.example.invalid'],
+                            ],
+                        ], JSON_UNESCAPED_UNICODE),
+                    ],
+                ]],
+            ]),
+    ]);
+
+    $response = $this->postJson(route('assistant.chat'), [
+        'messages' => [
+            ['role' => 'user', 'content' => '¿Qué servicios ofrece WeCar?'],
+        ],
+    ]);
+
+    $response->assertOk()
+        ->assertJsonPath('source', 'ai')
+        ->assertJsonPath('reply', 'WeCar te ayuda a comprar y vender autos, comparar opciones, consultar financiamiento y solicitar certificaciones y garantía.')
+        ->assertJsonPath('links.0.label', 'Comprar autos')
+        ->assertJsonPath('links.0.url', route('comprar'));
+
+    expect($response->json('links'))->not->toContain([
+        'label' => 'Fuente inventada',
+        'url' => 'https://fake.example.invalid',
+    ]);
+});
+
+it('does not invent a price when a financing request lacks a vehicle price', function () {
+    config()->set('services.openai.key', '');
+
+    $response = $this->postJson(route('assistant.chat'), [
+        'messages' => [
+            ['role' => 'user', 'content' => 'Quiero saber cuánto sería mi mensualidad'],
+        ],
+    ]);
+
+    $response->assertOk()
+        ->assertJsonPath('source', 'fallback')
+        ->assertJsonPath('financing', null);
+
+    expect($response->json('reply'))->toContain('precio');
+});
+
 it('validates chat payload strictly', function () {
     $this->postJson(route('assistant.chat'), [
         'messages' => [

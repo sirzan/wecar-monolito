@@ -3,7 +3,7 @@ import { Link, router } from '@inertiajs/vue3';
 import { toast } from 'vue-sonner';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { onClickOutside } from '@vueuse/core';
-import { ArrowUpDown, Check, ChevronDown, Globe, LoaderCircle, Search, SlidersHorizontal, Sparkles, Tag, X } from '@lucide/vue';
+import { ArrowUpDown, Check, ChevronDown, Clock, Globe, LoaderCircle, Search, SlidersHorizontal, Sparkles, Tag, X } from '@lucide/vue';
 import PublicLayout from '@/layouts/PublicLayout.vue';
 import SeoHead from '@/components/site/SeoHead.vue';
 import CarCard, { type CarCardData } from '@/components/site/CarCard.vue';
@@ -86,6 +86,64 @@ const searchPhrases = [
 
 const sortOpen = ref(false);
 const sortRef = ref<HTMLElement | null>(null);
+const searchBoxRef = ref<HTMLElement | null>(null);
+const searchFocused = ref(false);
+const HISTORY_KEY = 'wecar:search-history';
+
+const readHistory = (): string[] => {
+    if (typeof window === 'undefined') return [];
+
+    try {
+        const raw = window.localStorage.getItem(HISTORY_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+
+        return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string').slice(0, 6) : [];
+    } catch {
+        return [];
+    }
+};
+
+const searchHistory = ref<string[]>(readHistory());
+const searchSuggestions = computed(() => {
+    const term = form.value.q.trim().toLowerCase();
+
+    if (term.length < 2) return [];
+
+    const pool = [
+        ...props.options.brands.map((brand) => brand.name),
+        ...props.options.models.map((model) => model.name),
+        ...props.options.versions.map((version) => version.name),
+    ];
+
+    return [...new Set(pool)]
+        .filter((name) => name.toLowerCase().includes(term))
+        .slice(0, 6);
+});
+
+const saveHistory = (term: string) => {
+    const clean = term.trim();
+
+    if (!clean) return;
+
+    const next = [clean, ...searchHistory.value.filter((item) => item.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+    searchHistory.value = next;
+
+    try {
+        window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+    } catch {
+        // Sin almacenamiento local.
+    }
+};
+
+const chooseSearchTerm = (term: string) => {
+    form.value.q = term;
+    searchFocused.value = false;
+    void applySmartSearch();
+};
+
+onClickOutside(searchBoxRef, () => {
+    searchFocused.value = false;
+});
 onClickOutside(sortRef, () => {
     sortOpen.value = false;
 });
@@ -309,11 +367,11 @@ const clearExternalFallback = () => {
     }
 };
 
-const scheduleExternalSearchIfEmpty = (total: number, requestVersion: number) => {
+const scheduleExternalSearchIfEmpty = (total: number, requestVersion: number, force = false) => {
     clearExternalFallback();
     externalFallbackPending.value = false;
 
-    if (total > 0 || requestVersion !== catalogRequestVersion) return;
+    if ((!force && total > 0) || requestVersion !== catalogRequestVersion || !externalSearch.enabled.value) return;
 
     externalFallbackPending.value = true;
 
@@ -323,7 +381,7 @@ const scheduleExternalSearchIfEmpty = (total: number, requestVersion: number) =>
         if (requestVersion !== catalogRequestVersion) return;
 
         if (externalSearch.loading.value) {
-            scheduleExternalSearchIfEmpty(total, requestVersion);
+            scheduleExternalSearchIfEmpty(total, requestVersion, force);
 
             return;
         }
@@ -496,7 +554,6 @@ const unifiedCatalogItems = computed<UnifiedCatalogItem[]>(() => {
 });
 
 const catalogGridRef = ref<HTMLElement | null>(null);
-
 onMounted(async () => {
     await externalSearch.refreshStatus();
 
@@ -627,7 +684,7 @@ const apply = (immediate = false, allowExternalFallback = false) => {
                     const localTotal = pageProps.cars?.meta?.total ?? 0;
                     const externalCount = pageProps.externalTotal ?? pageProps.externalCars?.length ?? 0;
                     if (allowExternalFallback) {
-                        scheduleExternalSearchIfEmpty(localTotal + externalCount, requestVersion);
+                        scheduleExternalSearchIfEmpty(localTotal + externalCount, requestVersion, allowExternalFallback);
                     }
                 },
             });
@@ -700,9 +757,12 @@ watch(loadedVersionOptions, (versions) => {
 const applySmartSearch = async () => {
     if (!hasSearchCriteria.value || aiLoading.value) return;
 
+    searchFocused.value = false;
     pendingSearch.value = false;
 
-    if (!form.value.q.trim()) {
+    const originalQuery = form.value.q.trim();
+
+    if (!originalQuery) {
         apply(true, true);
 
         return;
@@ -710,17 +770,18 @@ const applySmartSearch = async () => {
 
     aiLoading.value = true;
     suspendWatchers.value = true;
+    saveHistory(originalQuery);
 
     try {
         let filters: Record<string, string>;
 
         try {
-            filters = await resolveSmartFilters(form.value.q);
+            filters = await resolveSmartFilters(originalQuery);
         } catch {
-            filters = { q: form.value.q.trim() };
+            filters = { q: originalQuery };
         }
 
-        for (const key of ['brand', 'model', 'city', 'body', 'transmission', 'fuel', 'min_price', 'max_price', 'min_year', 'max_year']) {
+        for (const key of ['brand', 'model', 'version', 'city', 'body', 'transmission', 'fuel', 'min_price', 'max_price', 'min_year', 'max_year']) {
             (form.value as Record<string, string>)[key] = filters[key] ?? '';
         }
 
@@ -1030,14 +1091,26 @@ const clear = () => {
 
         <div class="min-w-0 flex-1">
             <form
-                class="mb-5 flex flex-col gap-1.5 rounded-2xl border border-border bg-card p-1 shadow-soft sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
-                @submit.prevent="applySmartSearch">
+                ref="searchBoxRef"
+                class="relative mb-5 flex flex-col gap-1.5 rounded-2xl border border-border bg-card p-1 shadow-soft sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
+                @submit.prevent="applySmartSearch"
+            >
                 <div class="relative flex min-w-0 flex-1 items-center gap-1.5 px-2.5">
                     <Search class="h-4 w-4 shrink-0 text-primary" />
                     <div class="relative min-w-0 flex-1">
-                        <input ref="searchInputRef" v-model="form.q" aria-label="Buscar autos" placeholder=""
-                            class="h-9 w-full min-w-0 bg-transparent text-[13px] text-secondary outline-none sm:h-10 sm:text-sm" />
-                        <TypingPlaceholder v-if="!form.q" :phrases="searchPhrases" class="text-[13px] sm:text-sm" />
+                        <input
+                            ref="searchInputRef"
+                            v-model="form.q"
+                            aria-label="Buscar autos"
+                            placeholder=""
+                            class="h-9 w-full min-w-0 bg-transparent text-[13px] text-secondary outline-none sm:h-10 sm:text-sm"
+                            @focus="searchFocused = true"
+                        />
+                        <TypingPlaceholder
+                            v-if="!form.q"
+                            :phrases="searchPhrases"
+                            class="text-[13px] sm:text-sm"
+                        />
                     </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5">
@@ -1071,6 +1144,45 @@ const clear = () => {
                             </button>
                         </div>
                     </div>
+                </div>
+
+                <div
+                    v-if="searchFocused && (form.q.trim().length > 0 || searchHistory.length > 0)"
+                    class="absolute left-0 right-0 top-full z-30 mt-2 overflow-hidden rounded-2xl border border-border bg-card p-1.5 shadow-elegant"
+                >
+                    <template v-if="form.q.trim().length < 2 && searchHistory.length">
+                        <p class="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Búsquedas recientes</p>
+                        <button
+                            v-for="term in searchHistory"
+                            :key="`history-${term}`"
+                            type="button"
+                            class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-secondary transition hover:bg-accent"
+                            @click="chooseSearchTerm(term)"
+                        >
+                            <Clock class="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> {{ term }}
+                        </button>
+                    </template>
+
+                    <template v-if="searchSuggestions.length">
+                        <button
+                            v-for="suggestion in searchSuggestions"
+                            :key="`suggestion-${suggestion}`"
+                            type="button"
+                            class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-secondary transition hover:bg-accent"
+                            @click="chooseSearchTerm(suggestion)"
+                        >
+                            <Search class="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> {{ suggestion }}
+                        </button>
+                    </template>
+
+                    <button
+                        v-if="form.q.trim()"
+                        type="button"
+                        class="mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl border border-primary/25 bg-accent/60 px-2.5 py-2 text-xs font-black text-primary transition hover:bg-accent"
+                        @click="chooseSearchTerm(form.q.trim())"
+                    >
+                        Ver todos los resultados
+                    </button>
                 </div>
             </form>
 

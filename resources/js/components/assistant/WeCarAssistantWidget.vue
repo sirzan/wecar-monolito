@@ -112,6 +112,10 @@ async function handleSubmit(): Promise<void> {
 
 function handleKeydown(event: KeyboardEvent): void {
     if (event.key === 'Enter' && !event.shiftKey) {
+        if (event.isComposing || event.keyCode === 229) {
+            return;
+        }
+
         event.preventDefault();
         void handleSubmit();
     }
@@ -286,7 +290,7 @@ onBeforeUnmount(() => {
                                 ¡Hola! Soy tu asesor inteligente de WeCar.
                             </p>
                             <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
-                                Puedo ayudarte a encontrar el auto ideal en nuestro catálogo, simular tu crédito automotriz y comparar opciones de financieras reales.
+                                Puedo orientarte sobre WeCar, encontrar vehículos reales del catálogo, comparar opciones y ayudarte con financiamiento, certificación o garantía.
                             </p>
                         </div>
 
@@ -364,7 +368,9 @@ onBeforeUnmount(() => {
                                             </h3>
                                             <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                                                 <span v-if="car.year">{{ car.year }}</span>
+                                                <span v-if="car.version">· {{ car.version }}</span>
                                                 <span v-if="formatKm(car.km)">· {{ formatKm(car.km) }}</span>
+                                                <span v-if="car.body">· {{ car.body }}</span>
                                                 <span v-if="car.location" class="inline-flex items-center gap-0.5 truncate">
                                                     <MapPin class="h-3 w-3 shrink-0" />
                                                     {{ car.location }}
@@ -373,9 +379,14 @@ onBeforeUnmount(() => {
                                         </div>
 
                                         <div class="mt-1.5 flex items-center justify-between gap-2">
-                                            <span class="text-sm font-extrabold text-primary">
-                                                {{ formatCurrency(car.price) }}
-                                            </span>
+                                            <div class="min-w-0">
+                                                <span class="block text-sm font-extrabold text-primary">
+                                                    {{ formatCurrency(car.price) }}
+                                                </span>
+                                                <span class="block truncate text-[10px] text-muted-foreground">
+                                                    {{ car.platformName }}
+                                                </span>
+                                            </div>
                                             <div class="flex items-center gap-1.5">
                                                 <button
                                                     type="button"
@@ -406,6 +417,19 @@ onBeforeUnmount(() => {
                                 Ver todos los resultados en el catálogo
                                 <ArrowRight class="h-3.5 w-3.5" />
                             </Link>
+                        </div>
+
+                        <!-- Enlaces verificados de WeCar -->
+                        <div v-if="msg.links && msg.links.length > 0" class="flex flex-wrap gap-1.5">
+                            <a
+                                v-for="link in msg.links"
+                                :key="link.url"
+                                :href="link.url"
+                                class="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-accent/70 px-3 py-1.5 text-[11px] font-semibold text-accent-foreground transition hover:bg-accent"
+                            >
+                                {{ link.label }}
+                                <ArrowRight class="h-3 w-3" />
+                            </a>
                         </div>
 
                         <!-- Tarjeta de simulación de financiamiento -->
@@ -556,7 +580,8 @@ onBeforeUnmount(() => {
                             v-model="draft"
                             rows="1"
                             maxlength="600"
-                            placeholder="Ej. Busco SUV 2020 hasta $350,000 o cotiza un crédito..."
+                            aria-label="Mensaje para el asesor IA"
+                            placeholder="Ej. ¿Qué servicios ofrece WeCar? o busco SUV hasta $350,000..."
                             class="max-h-24 min-h-6 flex-1 resize-none bg-transparent text-xs leading-relaxed text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
                             :disabled="loading"
                             @keydown="handleKeydown"

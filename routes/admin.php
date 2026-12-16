@@ -41,6 +41,7 @@ Route::middleware(['auth', 'verified', 'role:superadmin|manager|viewer', 'admin.
 
     Route::get('/agencias', [AgencyController::class, 'index'])->name('agencies');
     Route::patch('/agencias/{agency:id}', [AgencyController::class, 'update'])->name('agencies.update');
+    Route::delete('/agencias/{agency:id}', [AgencyController::class, 'destroy'])->name('agencies.destroy');
 
     Route::get('/catalogos/{resource}', [CatalogController::class, 'index'])
         ->whereIn('resource', ['brands', 'models', 'versions', 'statuses'])
