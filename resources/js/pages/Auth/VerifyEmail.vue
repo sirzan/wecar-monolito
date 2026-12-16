@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount, ref } from 'vue';
 import { Link, useForm, usePage } from '@inertiajs/vue3';
 import { LogOut, MailCheck, RefreshCw } from '@lucide/vue';
 import PublicLayout from '@/layouts/PublicLayout.vue';
@@ -16,7 +17,50 @@ const emailForm = useForm({
     email: page.props.auth.user?.email ?? '',
     current_password: '',
 });
-const resend = () => form.post('/email/verification-notification');
+const resendCooldown = ref(0);
+const resendError = ref('');
+let cooldownTimer: ReturnType<typeof setInterval> | null = null;
+
+const startCooldown = (seconds = 60) => {
+    resendCooldown.value = seconds;
+    if (cooldownTimer) {
+        clearInterval(cooldownTimer);
+    }
+    cooldownTimer = setInterval(() => {
+        if (resendCooldown.value <= 1) {
+            resendCooldown.value = 0;
+            if (cooldownTimer) {
+                clearInterval(cooldownTimer);
+                cooldownTimer = null;
+            }
+            return;
+        }
+        resendCooldown.value -= 1;
+    }, 1000);
+};
+
+onBeforeUnmount(() => {
+    if (cooldownTimer) {
+        clearInterval(cooldownTimer);
+    }
+});
+
+const resend = () => {
+    if (form.processing || resendCooldown.value > 0) {
+        return;
+    }
+
+    resendError.value = '';
+    form.post('/email/verification-notification', {
+        preserveScroll: true,
+        onSuccess: () => {
+            startCooldown(60);
+        },
+        onError: () => {
+            resendError.value = 'No pudimos reenviar el correo en este momento. Intenta de nuevo en unos segundos.';
+        },
+    });
+};
 const changeEmail = () =>
     emailForm.put('/email/verification-email', {
         preserveScroll: true,
@@ -43,13 +87,22 @@ const changeEmail = () =>
                 Si no lo ves, revisa spam o reenvíalo.
             </p>
 
-            <Button class="mt-6 w-full" :disabled="form.processing" @click="resend">
+            <Button class="mt-6 w-full" :disabled="form.processing || resendCooldown > 0" @click="resend">
                 <RefreshCw class="h-4 w-4" :class="form.processing ? 'animate-spin' : ''" />
-                {{ form.processing ? 'Reenviando…' : 'Reenviar correo' }}
+                {{
+                    form.processing
+                        ? 'Reenviando…'
+                        : resendCooldown > 0
+                            ? `Reenviar en ${resendCooldown}s`
+                            : 'Reenviar correo'
+                }}
             </Button>
 
             <p v-if="form.recentlySuccessful" class="mt-3 text-xs font-semibold text-success">
-                Correo reenviado correctamente.
+                Correo encolado y enviado. Revisa tu bandeja de entrada o carpeta de spam en unos segundos.
+            </p>
+            <p v-if="resendError" class="mt-3 text-xs font-semibold text-destructive">
+                {{ resendError }}
             </p>
 
             <div class="mt-8 border-t border-border pt-6 text-left">

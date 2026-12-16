@@ -203,13 +203,22 @@ class PublicController extends Controller
             ->published()
             ->with(['brand', 'model', 'version', 'status', 'agency', 'owner.profile']);
 
-        $query->when($filters['q'] ?? null, function (Builder $query, string $q) {
-            $tokens = array_values(array_filter(
-                preg_split('/[\s,]+/u', trim($q)) ?: [],
-                static fn (string $token): bool => mb_strlen($token) >= 2,
-            ));
+        $query->when($filters['q'] ?? null, function (Builder $query, string $q) use ($filters) {
+            $stopwords = ['de', 'del', 'la', 'el', 'los', 'las', 'en', 'con', 'para', 'hasta', 'menos', 'por', 'un', 'una', 'y', 'o', 'al'];
+            $tokens = collect(preg_split('/[\s,]+/u', trim($q)) ?: [])
+                ->map(fn (string $token) => trim($token, " .,;:\t\n\r\0\x0B"))
+                ->filter(fn (string $token) => $token !== ''
+                    && ! in_array(mb_strtolower($token), $stopwords, true)
+                    && (mb_strlen($token) >= 2 || is_numeric($token)))
+                ->unique(fn (string $token) => mb_strtolower($token))
+                ->take(6)
+                ->values();
 
-            foreach (array_slice($tokens, 0, 6) as $token) {
+            if ($tokens->isEmpty()) {
+                $tokens = collect([trim($q)]);
+            }
+
+            foreach ($tokens as $token) {
                 $term = '%'.$token.'%';
                 $query->where(function (Builder $query) use ($term, $token) {
                     $query->whereLike('description', $term)
@@ -218,14 +227,26 @@ class PublicController extends Controller
                         ->orWhereLike('transmission', $term)
                         ->orWhereLike('fuel', $term)
                         ->orWhereLike('color', $term)
-                        ->orWhereHas('brand', fn (Builder $query) => $query->whereLike('name', $term))
-                        ->orWhereHas('model', fn (Builder $query) => $query->whereLike('name', $term))
-                        ->orWhereHas('version', fn (Builder $query) => $query->whereLike('name', $term));
+                        ->orWhereHas('brand', fn (Builder $brand) => $brand
+                            ->whereLike('name', $term)
+                            ->orWhereLike('slug', $term))
+                        ->orWhereHas('model', fn (Builder $model) => $model->whereLike('name', $term))
+                        ->orWhereHas('version', fn (Builder $version) => $version->whereLike('name', $term));
 
                     if (preg_match('/^(19|20)\d{2}$/', $token) === 1) {
                         $query->orWhere('year', (int) $token);
                     }
                 });
+            }
+
+            if (($filters['sort'] ?? 'recent') === 'recent' && trim($q) !== '') {
+                $fullLike = '%'.mb_strtolower(trim($q)).'%';
+                $query->orderByRaw(
+                    '(CASE WHEN EXISTS (SELECT 1 FROM car_brands b WHERE b.id = cars.brand_id AND (LOWER(b.name) LIKE ? OR LOWER(b.slug) LIKE ?)) THEN 4 ELSE 0 END'
+                    .' + CASE WHEN EXISTS (SELECT 1 FROM car_models m WHERE m.id = cars.model_id AND LOWER(m.name) LIKE ?) THEN 3 ELSE 0 END'
+                    .' + CASE WHEN EXISTS (SELECT 1 FROM car_versions v WHERE v.id = cars.version_id AND LOWER(v.name) LIKE ?) THEN 2 ELSE 0 END) DESC',
+                    [$fullLike, $fullLike, $fullLike, $fullLike],
+                );
             }
         });
 
@@ -512,7 +533,12 @@ class PublicController extends Controller
             ->values()
             ->map(fn (Car $car) => (new CarResource($car))->resolve($request));
 
-        $externalCars = collect($this->externalSearch->cached($request->user(), 60)['results'])
+        $externalIds = $ids
+            ->filter(fn (string $id): bool => strlen($id) === 32)
+            ->values()
+            ->all();
+
+        $externalCars = collect($this->externalSearch->cachedByIds($request->user(), $externalIds)['results'])
             ->filter(fn (array $car) => $ids->contains($car['id']))
             ->map(fn (array $car) => [
                 'id' => $car['id'],

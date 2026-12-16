@@ -452,3 +452,102 @@ it('prefers exact year comparables when enough samples exist before falling back
         ->and($range['samples'])->toBe(5)
         ->and($range['year_scope'])->toBe('range');
 });
+
+it('rejects auto_nuevo, wrong brand, and 3x inflated outliers on libro azul pages', function () {
+    Cache::flush();
+    config()->set('services.firecrawl.key', 'test-key');
+    $model = priceModel();
+
+    Http::fake([
+        'api.firecrawl.dev/*' => Http::response([
+            'data' => [
+                'web' => [
+                    [
+                        'url' => 'https://www.libroazul.com/toyota/corolla/2018',
+                        'json' => [
+                            'valuaciones' => [
+                                [
+                                    'marca' => 'Toyota',
+                                    'modelo' => 'Corolla',
+                                    'anio' => 2018,
+                                    'moneda' => 'MXN',
+                                    'tipo_registro' => 'auto_nuevo',
+                                    'precio_sugerido' => 520000,
+                                ],
+                                [
+                                    'marca' => 'Honda',
+                                    'modelo' => 'Corolla',
+                                    'anio' => 2018,
+                                    'moneda' => 'MXN',
+                                    'tipo_registro' => 'libro_azul',
+                                    'precio_sugerido' => 490000,
+                                ],
+                                [
+                                    'marca' => 'Toyota',
+                                    'modelo' => 'Corolla',
+                                    'anio' => 2018,
+                                    'moneda' => 'MXN',
+                                    'tipo_registro' => 'libro_azul',
+                                    'precio_sugerido' => 140000,
+                                ],
+                                [
+                                    'marca' => 'Toyota',
+                                    'modelo' => 'Corolla',
+                                    'anio' => 2018,
+                                    'moneda' => 'MXN',
+                                    'tipo_registro' => 'libro_azul',
+                                    'precio_sugerido' => 420000,
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ]),
+    ]);
+
+    $result = app(MarketPriceService::class)->suggest($model, 2018);
+
+    expect($result['source_type'])->toBe('libro_azul')
+        ->and($result['suggested'])->toBe(140000);
+});
+
+it('discards libro azul valuations that are 3x above real database market comparables', function () {
+    Cache::flush();
+    config()->set('services.firecrawl.key', 'test-key');
+    $model = priceModel();
+
+    priceCar($model, 290000, 2022, 'en_venta', true, 'anchor-1');
+    priceCar($model, 305000, 2022, 'en_venta', true, 'anchor-2');
+    priceCar($model, 315000, 2022, 'en_venta', true, 'anchor-3');
+
+    Http::fake([
+        'api.firecrawl.dev/*' => Http::response([
+            'data' => [
+                'web' => [
+                    [
+                        'url' => 'https://www.libroazul.com/toyota/corolla/2022',
+                        'json' => [
+                            'valuaciones' => [
+                                [
+                                    'marca' => 'Toyota',
+                                    'modelo' => 'Corolla',
+                                    'anio' => 2022,
+                                    'moneda' => 'MXN',
+                                    'tipo_registro' => 'libro_azul',
+                                    'precio_sugerido' => 920000,
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ]),
+    ]);
+
+    $result = app(MarketPriceService::class)->suggest($model, 2022);
+
+    expect($result['suggested'])->toBeNull()
+        ->and($result['samples'])->toBe(0)
+        ->and($result['error'])->toContain('no coincide con el mercado');
+});

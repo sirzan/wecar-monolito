@@ -71,6 +71,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/checkout/{subscription}/paypal/return', [CheckoutController::class, 'paypalReturn'])->name('checkout.paypal.return');
     Route::get('/checkout/{subscription}/mercadopago/return', [CheckoutController::class, 'mercadopagoReturn'])->name('checkout.mercadopago.return');
     Route::post('/api/didit/session', [DiditController::class, 'createSession'])->middleware('throttle:10,1')->name('didit.session');
+    Route::post('/api/didit/sync', [DiditController::class, 'syncStatus'])->middleware('throttle:10,1')->name('didit.sync');
     Route::get('/api/notifications', [NotificationController::class, 'index'])->name('notifications.index');
     Route::patch('/api/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
     Route::post('/api/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');

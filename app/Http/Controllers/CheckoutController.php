@@ -15,6 +15,7 @@ use App\Services\StripeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -328,6 +329,26 @@ class CheckoutController extends Controller
             report($exception);
 
             return response()->json(['error' => 'Invalid signature'], 400);
+        }
+
+        if (in_array((string) ($event->type ?? ''), ['payment_intent.payment_failed', 'checkout.session.async_payment_failed'], true)) {
+            $object = $event->data->object ?? null;
+            $error = data_get($object, 'last_payment_error')
+                ?? data_get($object, 'payment_intent.last_payment_error')
+                ?? [];
+
+            Log::warning('Stripe payment failed', [
+                'event' => $event->type,
+                'event_id' => $event->id ?? null,
+                'decline_code' => data_get($error, 'decline_code'),
+                'code' => data_get($error, 'code'),
+                'failure_message' => data_get($error, 'message'),
+                'payment_intent' => data_get($object, 'payment_intent') ?? data_get($object, 'id'),
+                'amount' => data_get($object, 'amount'),
+                'currency' => data_get($object, 'currency'),
+            ]);
+
+            return response()->json(['received' => true]);
         }
 
         if (($event->type ?? null) === 'checkout.session.completed') {

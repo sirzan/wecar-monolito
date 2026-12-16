@@ -37,13 +37,13 @@ const marqueePlatforms = computed(() =>
 
 <template>
     <div class="overflow-hidden rounded-3xl border border-border bg-card shadow-soft">
-        <div class="relative overflow-hidden bg-secondary px-4 py-4 text-white sm:px-6">
+        <div class="relative overflow-hidden bg-secondary px-4 py-1.5 text-white sm:px-6 sm:py-2.5">
             <div class="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-primary/20 blur-2xl" />
             <div class="relative flex items-center gap-3">
-                <div class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-primary text-primary-foreground shadow-soft">
+                <div class="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gradient-primary text-primary-foreground shadow-soft sm:h-9 sm:w-9">
                     <Globe class="h-4 w-4" />
                 </div>
-                <h3 class="relative text-lg font-black leading-tight text-white sm:text-xl">Si no lo ves aquí, lo buscamos por ti.</h3>
+                <h3 class="relative text-sm font-black leading-tight text-white sm:text-lg">Si no lo ves aquí, lo buscamos por ti.</h3>
             </div>
         </div>
 
@@ -81,7 +81,7 @@ const marqueePlatforms = computed(() =>
                                 :key="`${groupIndex}-${platform.id}`"
                                 class="platform-slot"
                             >
-                                <span class="grid h-12 w-12 place-items-center rounded-full border border-border bg-white shadow-soft sm:h-14 sm:w-14">
+                                <span class="grid h-10 w-10 place-items-center rounded-full border border-border bg-white shadow-soft sm:h-14 sm:w-14">
                                     <img
                                         v-if="!failedLogos[`${groupIndex}-${platform.id}`]"
                                         :src="platform.icon"
@@ -104,17 +104,17 @@ const marqueePlatforms = computed(() =>
 
             <div class="hidden bg-border lg:block" />
 
-            <div class="flex min-w-0 flex-col justify-center px-4 py-2.5 sm:px-6">
-                <div class="rounded-2xl bg-primary/5 p-2">
+            <div class="flex min-w-0 flex-col justify-center px-4 py-1 sm:px-6 sm:py-1.5">
+                <div class="rounded-2xl bg-primary/5 p-1 sm:p-1.5">
                     <div class="flex items-start gap-2">
                         <span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
                             <Zap class="h-3.5 w-3.5" />
                         </span>
                         <div class="min-w-0">
-                            <p class="text-[13px] font-bold leading-tight text-secondary sm:text-sm">
+                            <p class="text-xs font-bold leading-tight text-secondary sm:text-sm">
                                 Amplía tu búsqueda cuando lo necesites.
                             </p>
-                            <p class="mt-0.5 text-[11px] leading-snug text-muted-foreground sm:text-xs">
+                            <p class="mt-0.5 text-[10px] leading-snug text-muted-foreground sm:text-xs">
                                 Compra tokens desde
                                 <strong class="font-bold text-primary">$49</strong> o actívate con una membresía desde
                                 <strong class="font-bold text-primary">$499</strong> al mes.
@@ -126,19 +126,19 @@ const marqueePlatforms = computed(() =>
                     </div>
                 </div>
 
-                <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-secondary">
-                    <span class="rounded-full bg-muted px-2.5 py-0.5">Tokens: {{ balance }}</span>
-                    <span class="rounded-full bg-muted px-2.5 py-0.5">{{ subscribed ? 'Membresía activa' : 'Sin membresía' }}</span>
-                </div>
+                <div class="mt-0.5 flex flex-wrap items-center justify-between gap-1.5 sm:mt-1">
+                    <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-secondary">
+                        <span class="rounded-full bg-muted px-2.5 py-0.5">Tokens: {{ balance }}</span>
+                        <span class="rounded-full bg-muted px-2.5 py-0.5">{{ subscribed ? 'Membresía activa' : 'Sin membresía' }}</span>
+                    </div>
 
-                <div class="mt-1 grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
                     <Link
                         href="/panel/membresia"
-                        class="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-primary/30 bg-accent/50 px-4 text-xs font-black text-primary transition hover:bg-accent"
+                        class="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full border border-primary/30 bg-accent/50 px-2.5 text-[10px] font-black text-primary transition hover:bg-accent sm:h-9 sm:gap-1.5 sm:px-4 sm:text-xs"
                     >
-                        <Link2 class="h-3.5 w-3.5" />
+                        <Link2 class="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                         {{ subscribed ? 'Ver membresía' : 'Suscríbete' }}
-                        <ArrowRight class="h-3.5 w-3.5" />
+                        <ArrowRight class="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                     </Link>
                 </div>
             </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useForm } from '@inertiajs/vue3';
-import { Globe } from '@lucide/vue';
+import { useForm, router } from '@inertiajs/vue3';
+import { Globe, Trash2 } from '@lucide/vue';
 import PanelLayout from '@/layouts/PanelLayout.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
@@ -10,6 +10,7 @@ import PhoneInput from '@/components/ui/PhoneInput.vue';
 defineOptions({ layout: PanelLayout });
 
 const props = defineProps<{
+    isOwner?: boolean;
     agency: {
         id: string;
         slug: string;
@@ -42,6 +43,11 @@ const form = useForm({
     legal_name: props.agency.legal_name ?? '',
     rfc: props.agency.rfc ?? '',
 });
+
+const destroyAgency = () => {
+    if (!window.confirm('¿Eliminar la agencia? Los autos quedarán sin agencia y se eliminarán los miembros.')) return;
+    router.delete(base, { preserveScroll: true });
+};
 
 const submit = () => {
     if (!form.name.trim()) {
@@ -108,5 +114,13 @@ const submit = () => {
             </div>
             <Button type="submit" class="mt-6" :disabled="form.processing">Guardar perfil</Button>
         </form>
+
+        <div v-if="isOwner" class="mt-6 rounded-3xl border border-destructive/30 bg-card p-6 shadow-soft">
+            <h2 class="text-base font-black text-secondary">Eliminar agencia</h2>
+            <p class="mt-1 text-xs text-muted-foreground">Esta acción elimina la agencia y desvincula sus autos y miembros.</p>
+            <Button type="button" variant="outline" class="mt-4 gap-2 rounded-full text-destructive" @click="destroyAgency">
+                <Trash2 class="h-4 w-4" /> Eliminar agencia
+            </Button>
+        </div>
     </div>
 </template>

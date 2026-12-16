@@ -316,17 +316,22 @@ const application = reactive({
     tipo_cuenta: '',
 });
 
-type DocSlot = 'ine' | 'domicilio' | 'estado_cuenta';
+type DocSlot = 'ine' | 'domicilio' | 'estado_cuenta_1' | 'estado_cuenta_2' | 'estado_cuenta_3';
+const DOC_SLOTS: DocSlot[] = ['ine', 'domicilio', 'estado_cuenta_1', 'estado_cuenta_2', 'estado_cuenta_3'];
 const docLabels: Record<DocSlot, string> = {
     ine: 'INE (frente y reverso)',
     domicilio: 'Comprobante de domicilio',
-    estado_cuenta: 'Estado de cuenta / ingresos',
+    estado_cuenta_1: 'Estado de cuenta · Mes 1',
+    estado_cuenta_2: 'Estado de cuenta · Mes 2',
+    estado_cuenta_3: 'Estado de cuenta · Mes 3',
 };
 
 const documents = reactive<Record<DocSlot, { file?: File; saved?: boolean; name?: string; error?: string }>>({
     ine: {},
     domicilio: {},
-    estado_cuenta: {},
+    estado_cuenta_1: {},
+    estado_cuenta_2: {},
+    estado_cuenta_3: {},
 });
 
 const offers = ref<any[]>([]);
@@ -349,7 +354,7 @@ const hiddenOffersCount = computed(() => Math.max(offers.value.length - visibleO
 const approvedVisibleCount = computed(() => visibleOffers.value.filter((offer) => offer.califica).length);
 const recommendedSlug = computed(() => visibleOffers.value.find((offer) => offer.califica)?.slug ?? null);
 const savedDocumentsCount = computed(() =>
-    (['ine', 'domicilio', 'estado_cuenta'] as DocSlot[]).filter((slot) => documents[slot].saved).length,
+    DOC_SLOTS.filter((slot) => documents[slot].saved).length,
 );
 const documentProgress = computed(() => (accountCompleted.value ? 1 : 0) + savedDocumentsCount.value);
 const summaryRate = computed(() => Number(selectedOffer.value?.tasaEstimadaAnual ?? 12.5));
@@ -403,9 +408,7 @@ const reset = () => {
     profileLoadedFromAccount.value = false;
     documentsOpen.value = true;
     fieldErrors.value = {};
-    documents.ine = {};
-    documents.domicilio = {};
-    documents.estado_cuenta = {};
+    for (const slot of DOC_SLOTS) documents[slot] = {};
     resetVersions();
 };
 
@@ -748,8 +751,10 @@ const loadSavedDocuments = async () => {
         const data = await response.json();
 
         for (const item of data.documents ?? []) {
-            if (item.available && (item.slot === 'ine' || item.slot === 'domicilio' || item.slot === 'estado_cuenta')) {
-                documents[item.slot as DocSlot] = { saved: true, name: item.name ?? 'Documento guardado' };
+            const slot = item.slot === 'estado_cuenta' ? 'estado_cuenta_1' : item.slot;
+
+            if (item.available && DOC_SLOTS.includes(slot as DocSlot)) {
+                documents[slot as DocSlot] = { saved: true, name: item.name ?? 'Documento guardado' };
             }
         }
     } catch {
@@ -1053,7 +1058,9 @@ const downloadQuote = async () => {
                 documents: {
                     ine: Boolean(documents.ine.saved),
                     domicilio: Boolean(documents.domicilio.saved),
-                    estado_cuenta: Boolean(documents.estado_cuenta.saved),
+                    estado_cuenta_1: Boolean(documents.estado_cuenta_1.saved),
+                    estado_cuenta_2: Boolean(documents.estado_cuenta_2.saved),
+                    estado_cuenta_3: Boolean(documents.estado_cuenta_3.saved),
                 },
             }),
         });
@@ -1087,12 +1094,10 @@ const submit = async () => {
         return;
     }
 
-    const requiredDocs = (['ine', 'domicilio', 'estado_cuenta'] as DocSlot[]).every(
-        (slot) => documents[slot].saved,
-    );
+    const requiredDocs = DOC_SLOTS.every((slot) => documents[slot].saved);
 
     if (!requiredDocs) {
-        submitError.value = 'Sube los 3 documentos en PDF para continuar.';
+        submitError.value = 'Sube los 5 documentos en PDF (INE, domicilio y 3 estados de cuenta) para continuar.';
         return;
     }
 
@@ -1145,7 +1150,9 @@ const submit = async () => {
             })),
             reuse_ine: true,
             reuse_domicilio: true,
-            reuse_estado_cuenta: true,
+            reuse_estado_cuenta_1: true,
+            reuse_estado_cuenta_2: true,
+            reuse_estado_cuenta_3: true,
         };
 
         const response = await fetch('/api/credito/solicitudes', {
@@ -1692,7 +1699,7 @@ const submit = async () => {
                                         </button>
                                     </div>
 
-                                    <div v-for="slot in (['ine', 'domicilio', 'estado_cuenta'] as DocSlot[])" :key="slot" class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
+                                    <div v-for="slot in DOC_SLOTS" :key="slot" class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
                                         <div class="flex items-start gap-3">
                                             <span class="grid h-10 w-10 shrink-0 place-items-center rounded-full" :class="documents[slot].saved ? 'bg-emerald-500/10 text-emerald-600' : 'bg-primary/10 text-primary'">
                                                 <CheckCircle2 v-if="documents[slot].saved" class="h-5 w-5" />

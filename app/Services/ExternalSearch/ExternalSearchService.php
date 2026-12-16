@@ -211,9 +211,12 @@ class ExternalSearchService
             }
         }
 
-        $verifyLimit = min(22, $targetResults + 7);
+        $verifyLimit = max(
+            $targetResults,
+            min(60, (int) config('external_search.verification_limit', $targetResults + 15)),
+        );
         $candidates = $this->normalizer->balanceByPlatform(
-            array_values($this->normalizer->withIds($cars)),
+            $this->dedupeBySourceUrl(array_values($this->normalizer->withIds($cars))),
             $verifyLimit,
             $specs,
         );
@@ -223,11 +226,10 @@ class ExternalSearchService
             : $candidates;
 
         $cars = $this->normalizer->balanceByPlatform(
-            array_values($this->normalizer->withIds($verified)),
+            $this->dedupeBySourceUrl(array_values($this->normalizer->withIds($verified))),
             $targetResults,
             $specs,
         );
-
         $payload = [
             'results' => $cars,
             'platformsSearched' => collect($activePlatforms)->pluck('name')->values()->all(),
@@ -260,6 +262,20 @@ class ExternalSearchService
     {
         $unlimited = $this->hasUnlimitedAccess($user);
         $cars = $this->cache->recentCars(max(1, min(60, $limit)));
+
+        return [
+            'results' => $this->normalizer->toClient($cars, $unlimited),
+        ];
+    }
+
+    /**
+     * @param  array<int, string>  $externalIds
+     * @return array<string, mixed>
+     */
+    public function cachedByIds(?User $user, array $externalIds): array
+    {
+        $unlimited = $this->hasUnlimitedAccess($user);
+        $cars = $this->cache->listingsByExternalIds($externalIds);
 
         return [
             'results' => $this->normalizer->toClient($cars, $unlimited),
@@ -343,6 +359,33 @@ class ExternalSearchService
             'tokenUsed' => $tokenUsed,
             'limitReached' => false,
         ];
+    }
+
+    /**
+     * Evita anuncios duplicados aunque provengan de distinto id/plataforma.
+     *
+     * @param  array<int, array<string, mixed>>  $cars
+     * @return array<int, array<string, mixed>>
+     */
+    private function dedupeBySourceUrl(array $cars): array
+    {
+        $seen = [];
+
+        return array_values(array_filter($cars, function (array $car) use (&$seen): bool {
+            $url = mb_strtolower(trim((string) ($car['sourceUrl'] ?? '')));
+            $key = $this->normalizer->listingIdentity(
+                $url,
+                (string) ($car['platformId'] ?? ''),
+            ) ?: (preg_replace('/[?#].*$/', '', $url) ?: (string) ($car['id'] ?? ''));
+
+            if ($key === '' || isset($seen[$key])) {
+                return false;
+            }
+
+            $seen[$key] = true;
+
+            return true;
+        }));
     }
 
     /**

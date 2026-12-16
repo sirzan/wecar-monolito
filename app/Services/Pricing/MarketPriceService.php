@@ -2,7 +2,9 @@
 
 namespace App\Services\Pricing;
 
+use App\Models\Car;
 use App\Models\CarModel;
+use App\Models\ExternalListing;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -106,15 +108,17 @@ class MarketPriceService
         $brand = trim((string) ($model->brand?->name ?? ''));
         $modelName = trim((string) $model->name);
 
+        $anchor = $this->marketAnchor($model, $year);
+
         try {
-            $primaryResult = $this->searchAndAggregate($apiKey, $brand, $modelName, $version, $year);
+            $primaryResult = $this->searchAndAggregate($apiKey, $brand, $modelName, $version, $year, $anchor);
 
             if (($primaryResult['samples'] ?? 0) > 0 || $version === '') {
                 return $primaryResult;
             }
 
             // Fallback automático sin versión cuando el nombre de versión del catálogo es demasiado específico.
-            $fallbackResult = $this->searchAndAggregate($apiKey, $brand, $modelName, '', $year);
+            $fallbackResult = $this->searchAndAggregate($apiKey, $brand, $modelName, '', $year, $anchor);
 
             if (($fallbackResult['samples'] ?? 0) > 0) {
                 $fallbackResult['match_level'] = 'model';
@@ -143,6 +147,7 @@ class MarketPriceService
         string $modelName,
         string $version,
         int $year,
+        ?int $anchor = null,
     ): array {
         $query = trim(implode(' ', array_filter([
             $brand,
@@ -176,6 +181,7 @@ class MarketPriceService
             $modelName,
             $version,
             $year,
+            $anchor,
         );
     }
 
@@ -206,17 +212,22 @@ class MarketPriceService
                         'type' => 'json',
                         'prompt' => implode(' ', [
                             "Estoy buscando el precio de mercado en México para el auto usado/seminuevo {$carLabel} (año {$year}).",
-                            'Extrae los precios de CONTADO del vehículo completo en pesos mexicanos (MXN) como números enteros sin símbolos ni separadores.',
-                            "PROHIBIDO extraer enganches, pagos iniciales, mensualidades, bonos de descuento, seguros o montos menores a \${$minFloor} MXN.",
+                            'Extrae únicamente precios de CONTADO de autos USADOS/SEMINUEVOS del modelo y año exactos en pesos mexicanos (MXN) como números enteros sin símbolos ni separadores.',
+                            "PROHIBIDO extraer precios de autos nuevos 0 km, precios de lista de agencia, otros años, otros modelos, enganches, mensualidades, bonos, seguros o montos menores a \${$minFloor} MXN.",
                             'PROHIBIDO extraer precios en dólares (USD/US$), pesos colombianos (COP), chilenos (CLP) o argentinos (ARS); si la página no está en MXN marca moneda como "USD" u "OTRA".',
-                            'Rellena precio_minimo, precio_sugerido y precio_maximo (y precio_compra / precio_venta si es Libro Azul o Guía EBC).',
+                            'Si la página no muestra una valuación explícita para este modelo y año exactos, deja todos los campos de precio en null y valuaciones en [].',
+                            'Rellena marca, modelo, anio, precio_minimo, precio_sugerido y precio_maximo (y precio_compra / precio_venta si es Libro Azul o Guía EBC).',
                             'Si la página contiene varias unidades o versiones, inclúyelas también en valuaciones[].',
                         ]),
                         'schema' => [
                             'type' => 'object',
                             'properties' => [
+                                'marca' => ['type' => ['string', 'null']],
+                                'modelo' => ['type' => ['string', 'null']],
+                                'anio' => ['type' => ['integer', 'null']],
                                 'moneda' => ['type' => ['string', 'null'], 'enum' => ['MXN', 'USD', 'OTRA', null]],
                                 'es_libro_azul' => ['type' => ['boolean', 'null']],
+                                'tipo_registro' => ['type' => ['string', 'null'], 'enum' => ['libro_azul', 'guia_precios', 'seminuevo_venta', 'auto_nuevo', 'financiamiento', null]],
                                 'precio_minimo' => ['type' => ['number', 'null']],
                                 'precio_sugerido' => ['type' => ['number', 'null']],
                                 'precio_maximo' => ['type' => ['number', 'null']],
@@ -293,6 +304,7 @@ class MarketPriceService
         string $modelName,
         string $version,
         int $year,
+        ?int $anchor = null,
     ): array {
         $items = $this->collectItems($results, 'libro_azul', $brand, $modelName, $version, $year);
 
@@ -309,7 +321,7 @@ class MarketPriceService
             return $this->empty('Libro Azul no tiene una valuación para este vehículo.');
         }
 
-        return $this->summarize($libroAzulPool, [], 'libro_azul', $version, $year);
+        return $this->summarize($libroAzulPool, [], 'libro_azul', $version, $year, $anchor);
     }
 
     /**
@@ -419,8 +431,14 @@ class MarketPriceService
             return null;
         }
 
+        $rawRecordType = strtolower(trim((string) ($raw['tipo_registro'] ?? '')));
+
+        if (in_array($rawRecordType, ['auto_nuevo', 'financiamiento'], true)) {
+            return null;
+        }
+
         $isLibroAzul = $this->isLibroAzulSource($sourceUrl, $pageTitle, (bool) ($raw['es_libro_azul'] ?? false))
-            || strtolower(trim((string) ($raw['tipo_registro'] ?? ''))) === 'libro_azul';
+            || $rawRecordType === 'libro_azul';
 
         if (! $isLibroAzul) {
             return null;
@@ -428,15 +446,37 @@ class MarketPriceService
 
         $recordType = 'libro_azul';
 
+        $extractedBrand = trim((string) ($raw['marca'] ?? ''));
+
+        if ($extractedBrand !== '' && ! $this->matchesBrand($extractedBrand, $brand)) {
+            return null;
+        }
+
         $extractedYear = isset($raw['anio']) && is_numeric($raw['anio']) ? (int) $raw['anio'] : null;
 
         if ($extractedYear !== null && $extractedYear > 1900 && $extractedYear !== $year) {
             return null;
         }
 
+        $pageContext = trim($pageTitle.' '.$sourceUrl);
+
+        if ($extractedYear === null && $pageContext !== '') {
+            if (preg_match_all('/\b(199\d|20[0-3]\d)\b/', $pageContext, $yearMatches)) {
+                $contextYears = array_map('intval', array_unique($yearMatches[1]));
+
+                if (! in_array($year, $contextYears, true)) {
+                    return null;
+                }
+            }
+        }
+
         $extractedModel = trim((string) ($raw['modelo'] ?? ''));
 
         if ($extractedModel !== '' && ! $this->matchesModel($extractedModel, $brand, $modelName)) {
+            return null;
+        }
+
+        if ($extractedModel === '' && $pageContext !== '' && ! $this->matchesModel($pageContext, $brand, $modelName)) {
             return null;
         }
 
@@ -703,14 +743,29 @@ class MarketPriceService
      * @param  array<int, array<string, mixed>>  $secondaryItems
      * @return array<string, mixed>
      */
-    private function summarize(array $primaryItems, array $secondaryItems, string $sourceType, string $version, int $year): array
+    private function summarize(array $primaryItems, array $secondaryItems, string $sourceType, string $version, int $year, ?int $anchor = null): array
     {
         $versionMatched = array_values(array_filter($primaryItems, fn (array $item) => (bool) ($item['version_matched'] ?? false)));
         $selected = $versionMatched !== [] ? $versionMatched : $primaryItems;
         $matchLevel = $version !== '' && $versionMatched !== [] ? 'version' : 'model';
 
+        if ($anchor !== null) {
+            $anchored = array_values(array_filter(
+                $selected,
+                fn (array $item): bool => isset($item['suggested'])
+                    && $item['suggested'] >= ($anchor * 0.45)
+                    && $item['suggested'] <= ($anchor * 1.85),
+            ));
+
+            if ($anchored === []) {
+                return $this->empty('La referencia obtenida de Libro Azul no coincide con el mercado actual en México.');
+            }
+
+            $selected = $anchored;
+        }
+
         $suggestedValues = array_values(array_filter(array_map(fn (array $item) => $item['suggested'], $selected)));
-        $suggestedValues = $this->removeOutliers($suggestedValues, $year);
+        $suggestedValues = $this->removeOutliers($suggestedValues, $year, $anchor);
 
         if ($suggestedValues === []) {
             return $this->empty('Sin coincidencias de precio en MXN para este vehículo');
@@ -736,7 +791,7 @@ class MarketPriceService
             }
         }
 
-        $allValues = $this->removeOutliers($allValues, $year);
+        $allValues = $this->removeOutliers($allValues, $year, $anchor);
 
         if ($allValues === []) {
             $allValues = $suggestedValues;
@@ -748,8 +803,8 @@ class MarketPriceService
         $p75 = $this->percentile(count($suggestedValues) >= 3 ? $suggestedValues : $allValues, 75);
         $spread = $median > 0 ? ($p75 - $p25) / $median : 1;
 
-        $buyPrices = $this->removeOutliers(array_values(array_filter(array_map(fn (array $item) => $item['buy'], $selected))), $year);
-        $sellPrices = $this->removeOutliers(array_values(array_filter(array_map(fn (array $item) => $item['sell'], $selected))), $year);
+        $buyPrices = $this->removeOutliers(array_values(array_filter(array_map(fn (array $item) => $item['buy'], $selected))), $year, $anchor);
+        $sellPrices = $this->removeOutliers(array_values(array_filter(array_map(fn (array $item) => $item['sell'], $selected))), $year, $anchor);
 
         $buyPrice = $buyPrices !== [] ? (int) round($this->median($buyPrices)) : null;
         $sellPrice = $sellPrices !== [] ? (int) round($this->median($sellPrices)) : null;
@@ -888,7 +943,7 @@ class MarketPriceService
             $year,
         ]);
 
-        return 'market-price:v4:'.md5($key);
+        return 'market-price:v5:'.md5($key);
     }
 
     /**
@@ -973,13 +1028,14 @@ class MarketPriceService
         }
 
         $lines = preg_split('/\R+/', $markdown) ?: [];
-        $prices = [];
+        $contextualPrices = [];
+        $generalPrices = [];
 
         foreach ($lines as $line) {
             $asciiLine = Str::lower(Str::ascii($line));
 
-            // Descartar líneas que hablen exclusivamente de autos 0 km de agencia.
-            if (preg_match('/\b(0\s*km|cero\s*kilometros|nuevo\s*de\s*agencia)\b/', $asciiLine)) {
+            // Descartar líneas de autos 0 km, precios de lista, seguros o montos de crédito.
+            if (preg_match('/\b(0\s*km|cero\s*kilometros|nuevo\s*de\s*agencia|precio\s*de\s*lista|desde\s*agencia|suma\s*asegurada|responsabilidad\s*civil|cobertura|monto\s*maximo|prestamo|linea\s*de\s*credito)\b/', $asciiLine)) {
                 continue;
             }
 
@@ -1005,16 +1061,24 @@ class MarketPriceService
                 continue;
             }
 
+            $isContextual = (bool) preg_match('/\b(compra|venta|precio|valuacion|guia|libro\s*azul|contado|sugerido|promedio|valor)\b/', $asciiLine)
+                || ($modelCompact !== '' && str_contains(preg_replace('/[^a-z0-9]/', '', $asciiLine) ?? '', $modelCompact))
+                || str_contains($asciiLine, (string) $year);
+
             foreach ($matches[1] as $raw) {
                 $price = $this->sanePrice($raw, $year);
 
                 if ($price !== null) {
-                    $prices[] = $price;
+                    if ($isContextual) {
+                        $contextualPrices[] = $price;
+                    } else {
+                        $generalPrices[] = $price;
+                    }
                 }
             }
         }
 
-        return $prices;
+        return $contextualPrices !== [] ? $contextualPrices : $generalPrices;
     }
 
     private function isLibroAzulSource(string $url, string $title, bool $flaggedByExtractor): bool
@@ -1050,6 +1114,94 @@ class MarketPriceService
         }
 
         return true;
+    }
+
+    private function matchesBrand(string $extractedBrand, string $targetBrand): bool
+    {
+        $haystack = Str::lower(Str::ascii(trim($extractedBrand)));
+        $target = Str::lower(Str::ascii(trim($targetBrand)));
+
+        if ($target === '' || $haystack === '') {
+            return true;
+        }
+
+        $haystackCompact = preg_replace('/[^a-z0-9]/', '', $haystack) ?? '';
+        $targetCompact = preg_replace('/[^a-z0-9]/', '', $target) ?? '';
+
+        if ($haystackCompact === '' || $targetCompact === '') {
+            return true;
+        }
+
+        return str_contains($haystackCompact, $targetCompact) || str_contains($targetCompact, $haystackCompact);
+    }
+
+    /**
+     * Obtiene una mediana de referencia real desde autos publicados y listados externos en BD
+     * para detectar y descartar valuaciones externas infladas (2x–3x).
+     */
+    private function marketAnchor(CarModel $model, int $year): ?int
+    {
+        $minFloor = $this->minSanePriceForYear($year);
+
+        $localPrices = Car::query()
+            ->published()
+            ->where('model_id', $model->getKey())
+            ->whereBetween('year', [$year - 1, $year + 1])
+            ->whereBetween('price', [$minFloor, self::MAX_SANE_PRICE])
+            ->pluck('price')
+            ->map(fn ($price) => (int) round((float) $price))
+            ->all();
+
+        $brandName = trim((string) ($model->brand?->name ?? ''));
+        $brandSlug = trim((string) ($model->brand?->slug ?? ''));
+        $modelName = trim((string) $model->name);
+
+        $externalPrices = [];
+
+        if ($modelName !== '') {
+            $externalPrices = ExternalListing::query()
+                ->whereBetween('year', [$year - 1, $year + 1])
+                ->whereBetween('price', [$minFloor, self::MAX_SANE_PRICE])
+                ->where(function ($query) use ($modelName) {
+                    $query->whereLike('model', '%'.$modelName.'%')
+                        ->orWhereLike('title', '%'.$modelName.'%');
+                })
+                ->when($brandName !== '' || $brandSlug !== '', function ($query) use ($brandName, $brandSlug) {
+                    $query->where(function ($sub) use ($brandName, $brandSlug) {
+                        if ($brandName !== '') {
+                            $sub->whereLike('make', '%'.$brandName.'%')
+                                ->orWhereLike('title', '%'.$brandName.'%');
+                        }
+
+                        if ($brandSlug !== '') {
+                            $sub->orWhereLike('make', '%'.$brandSlug.'%');
+                        }
+                    });
+                })
+                ->limit(40)
+                ->pluck('price')
+                ->map(fn ($price) => (int) round((float) $price))
+                ->all();
+        }
+
+        $pool = array_values(array_filter(
+            [...$localPrices, ...$externalPrices],
+            fn (int $price): bool => $price >= $minFloor && $price <= self::MAX_SANE_PRICE,
+        ));
+
+        if (count($pool) < 3) {
+            return null;
+        }
+
+        $cleaned = $this->removeOutliers($pool, $year);
+
+        if (count($cleaned) < 3) {
+            return null;
+        }
+
+        sort($cleaned);
+
+        return (int) round($this->median($cleaned));
     }
 
     private function matchesModel(string $extractedModel, string $brand, string $targetModel): bool
@@ -1144,7 +1296,7 @@ class MarketPriceService
      * @param  array<int, int|float>  $values
      * @return array<int, int|float>
      */
-    private function removeOutliers(array $values, ?int $year = null): array
+    private function removeOutliers(array $values, ?int $year = null, ?int $anchor = null): array
     {
         $minFloor = $year !== null ? $this->minSanePriceForYear($year) : self::MIN_SANE_PRICE;
         $values = array_values(array_filter($values, fn ($price) => $price >= $minFloor && $price <= self::MAX_SANE_PRICE));
@@ -1173,8 +1325,15 @@ class MarketPriceService
             }
         }
 
-        if (count($values) === 2 && $values[0] > 0 && ($values[1] / $values[0]) > 2.2 && $values[0] < 150_000) {
-            return [$values[1]];
+        if (count($values) === 2 && $values[0] > 0 && ($values[1] / $values[0]) > 2.0) {
+            if ($anchor !== null && $anchor > 0) {
+                $distLow = abs(log($values[0] / $anchor));
+                $distHigh = abs(log($values[1] / $anchor));
+
+                return [$distLow <= $distHigh ? $values[0] : $values[1]];
+            }
+
+            return [$values[0]];
         }
 
         return $values;

@@ -15,6 +15,7 @@ use App\Services\PublicationPlanService;
 use App\Support\AgencyContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -261,7 +262,26 @@ class AgencyController extends Controller
 
         return Inertia::render('Panel/Agency/Profile', [
             'agency' => $this->agencyData($agency),
+            'isOwner' => $request->user()->getKey() === $agency->owner_id,
         ]);
+    }
+
+    public function destroy(Request $request, Agency $agency): RedirectResponse
+    {
+        abort_unless($request->user()->getKey() === $agency->owner_id, 403, 'Solo el creador puede eliminar la agencia.');
+
+        DB::transaction(function () use ($agency): void {
+            $agency->cars()->update(['agency_id' => null]);
+            $agency->members()->delete();
+            $agency->leads()->delete();
+            $agency->delete();
+        });
+
+        if ($request->session()->get('current_agency_id') === $agency->getKey()) {
+            $request->session()->forget('current_agency_id');
+        }
+
+        return redirect()->route('panel.dashboard')->with('success', 'Agencia eliminada.');
     }
 
     public function updateProfile(Request $request, Agency $agency): RedirectResponse
