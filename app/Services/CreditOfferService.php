@@ -100,6 +100,7 @@ class CreditOfferService
                 'nombre' => $financiera->nombre,
                 'tipo' => $financiera->tipo,
                 'logo' => $financiera->logo,
+                'url' => $financiera->url,
                 'color' => $financiera->color,
                 'tasa_min' => $rateMin,
                 'tasa_max' => $rateMax,

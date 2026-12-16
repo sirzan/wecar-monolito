@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'slug', 'nombre', 'tipo', 'logo', 'url', 'color', 'vehicle_condition', 'brand_scope', 'max_vehicle_age',
@@ -30,6 +31,11 @@ class Financiera extends Model
             'cat_max' => 'decimal:2',
             'politicas_synced_at' => 'datetime',
         ];
+    }
+
+    public function creditApplications(): HasMany
+    {
+        return $this->hasMany(CreditApplication::class, 'financiera_id');
     }
 
     public function getRouteKeyName(): string

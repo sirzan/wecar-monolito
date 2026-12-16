@@ -27,6 +27,7 @@ import Navbar from '@/components/site/Navbar.vue';
 import Button from '@/components/ui/Button.vue';
 import Badge from '@/components/ui/Badge.vue';
 import { cn } from '@/lib/utils';
+import { csrfHeaders } from '@/lib/csrf';
 
 interface AgencySummary {
     id: string;
@@ -171,21 +172,75 @@ const handleVerifyIdentity = async () => {
         isVerifying.value = true;
         const res = await fetch('/api/didit/session', {
             method: 'POST',
+            credentials: 'same-origin',
             headers: {
+                Accept: 'application/json',
                 'Content-Type': 'application/json',
                 'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN':
-                    document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                ...csrfHeaders(),
             },
         });
-        const data = await res.json();
-        if (data.url) {
+        const data = (await res.json().catch(() => null)) as { url?: string; error?: string; message?: string } | null;
+
+        if (res.status === 419) {
+            toast.error('Tu sesión expiró. Recarga la página e intenta de nuevo.');
+            return;
+        }
+
+        if (res.status === 401) {
+            toast.error('Inicia sesión nuevamente para verificar tu identidad.');
+            return;
+        }
+
+        if (res.ok && data?.url) {
             window.location.href = data.url;
+            return;
+        }
+
+        toast.error(data?.error || data?.message || 'No se pudo iniciar la verificación de identidad.');
+    } catch {
+        toast.error('Error de conexión al iniciar la verificación. Verifica tu internet e intenta de nuevo.');
+    } finally {
+        isVerifying.value = false;
+    }
+};
+
+const handleSyncIdentity = async () => {
+    try {
+        isVerifying.value = true;
+        const res = await fetch('/api/didit/sync', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                ...csrfHeaders(),
+            },
+        });
+        const data = (await res.json().catch(() => null)) as { status?: string; message?: string; error?: string } | null;
+
+        if (res.status === 419) {
+            toast.error('Tu sesión expiró. Recarga la página e intenta de nuevo.');
+            return;
+        }
+
+        if (!res.ok) {
+            toast.error(data?.error || data?.message || 'No se pudo consultar el estado de tu verificación.');
+            return;
+        }
+
+        router.reload({ only: ['auth'] });
+
+        if (data?.status === 'approved') {
+            toast.success(data.message || 'Tu identidad fue verificada correctamente.');
+        } else if (data?.status === 'declined' || data?.status === 'expired') {
+            toast.error(data.message || 'Tu verificación requiere un nuevo intento.');
         } else {
-            toast.error(data.error || 'No se pudo iniciar la verificación de identidad.');
+            toast.info(data?.message || 'Tu verificación sigue en revisión.');
         }
     } catch {
-        toast.error('Error de conexión al iniciar la verificación');
+        toast.error('Error de conexión al consultar el estado de verificación.');
     } finally {
         isVerifying.value = false;
     }
@@ -354,7 +409,7 @@ watch(
                                     size="sm"
                                     class="w-full border-primary/40 text-primary hover:bg-primary/10"
                                     :disabled="isVerifying"
-                                    @click="handleVerifyIdentity"
+                                    @click="handleSyncIdentity"
                                 >
                                     <Loader2 v-if="isVerifying" class="h-4 w-4 animate-spin" />
                                     <ShieldCheck v-else class="h-4 w-4" />
@@ -570,7 +625,7 @@ watch(
                             size="sm"
                             class="w-full border-primary/40 text-primary hover:bg-primary/10"
                             :disabled="isVerifying"
-                            @click="handleVerifyIdentity"
+                            @click="diditInReview ? handleSyncIdentity() : handleVerifyIdentity()"
                         >
                             <ShieldCheck class="h-4 w-4" />
                             {{ diditInReview

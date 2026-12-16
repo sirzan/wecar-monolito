@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Link, useForm, usePage } from '@inertiajs/vue3';
+import { Link, router, useForm, usePage } from '@inertiajs/vue3';
+import { toast } from 'vue-sonner';
 import {
     AlertCircle,
     BadgeDollarSign,
@@ -51,6 +52,13 @@ import {
     withLegacyOption,
 } from '@/lib/carCatalog';
 import { formatMxn, parseAmount } from '@/lib/currency';
+import {
+    clearVendeDraft,
+    readVendeDraft,
+    readVendeDraftImages,
+    saveVendeDraftImages,
+    writeVendeDraft,
+} from '@/composables/useVendeDraft';
 import type { MarketPrice, PriceComparables } from '@/types/pricing';
 
 const props = defineProps<{
@@ -112,7 +120,11 @@ const steps = [
     { n: 4, label: 'Publica', icon: ClipboardCheck },
 ];
 
-const form = useForm({
+const defaultPlanKey = computed(
+    () => props.activePlan?.key || props.plans.find((p) => p.price === 0)?.key_name || props.plans[0]?.key_name || 'basico',
+);
+
+const initialFormValues = () => ({
     brand_id: props.car?.brand_id ?? '',
     model_id: props.car?.model_id ?? '',
     version_id: props.car?.version_id ?? '',
@@ -137,44 +149,88 @@ const form = useForm({
     vin: props.car?.vin ?? '',
     serial_number: props.car?.serial_number ?? '',
     plates: props.car?.plates ?? '',
-    plan_key: props.activePlan?.key || props.plans.find(p => p.price === 0)?.key_name || props.plans[0]?.key_name || 'basico',
+    plan_key: defaultPlanKey.value,
     payment_method: '' as PaymentMethodKey | '',
     images: [] as File[],
 });
 
-const DRAFT_KEY = 'wecar:vende-draft';
+const form = useForm(initialFormValues());
+
+const draftUserId = computed(() => page.props.auth.user?.id ?? null);
+const draftEnabled = computed(() => !props.editMode && !props.adminMode && Boolean(page.props.auth.user));
 const draftReady = ref(false);
+const restoringDraft = ref(false);
+const draftSavedAt = ref<number | null>(null);
+const draftRestored = ref(false);
+
+const draftSavedLabel = computed(() => {
+    if (!draftSavedAt.value) return '';
+
+    return new Date(draftSavedAt.value).toLocaleTimeString('es-MX', {
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+});
 
 const draftSnapshot = () => {
-    const { images: _images, ...rest } = form.data();
+    const { images: _images, payment_method: _paymentMethod, ...rest } = form.data();
     return rest;
 };
 
-const clearDraft = () => {
-    try {
-        window.localStorage.removeItem(DRAFT_KEY);
-    } catch {
-        // Sin acceso a almacenamiento local.
+const flushDraftNow = () => {
+    if (!draftReady.value || restoringDraft.value || !draftEnabled.value) return;
+    const savedAt = writeVendeDraft(draftUserId.value, draftSnapshot(), step.value, primaryImage.value);
+    if (savedAt) {
+        draftSavedAt.value = savedAt;
     }
+};
+
+const clearDraft = () => {
+    draftSavedAt.value = null;
+    draftRestored.value = false;
+    void clearVendeDraft(draftUserId.value);
+};
+
+const discardDraft = async () => {
+    if (draftTimer) clearTimeout(draftTimer);
+    restoringDraft.value = true;
+    await clearVendeDraft(draftUserId.value);
+    form.defaults(initialFormValues());
+    form.reset();
+    form.clearErrors();
+    stepErrors.value = {};
+    versions.value = [];
+    primaryImage.value = '';
+    step.value = 1;
+    draftSavedAt.value = null;
+    draftRestored.value = false;
+    await nextTick();
+    restoringDraft.value = false;
+    toast.success('Borrador descartado.');
 };
 
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
 
 const persistDraft = () => {
-    if (!draftReady.value || props.editMode || props.adminMode) return;
+    if (!draftReady.value || restoringDraft.value || !draftEnabled.value) return;
 
     if (draftTimer) clearTimeout(draftTimer);
 
     draftTimer = setTimeout(() => {
-        try {
-            window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draftSnapshot()));
-        } catch {
-            // Almacenamiento lleno o no disponible.
-        }
+        flushDraftNow();
     }, 400);
 };
 
-watch(form, persistDraft, { deep: true });
+watch(() => [form.data(), step.value, primaryImage.value], persistDraft, { deep: true });
+
+watch(
+    () => form.images,
+    (files) => {
+        if (!draftReady.value || restoringDraft.value || !draftEnabled.value) return;
+        void saveVendeDraftImages(draftUserId.value, files);
+        persistDraft();
+    },
+);
 
 const existingImages = ref<string[]>(
     props.car
@@ -184,27 +240,72 @@ const existingImages = ref<string[]>(
 const removedExistingImages = ref<string[]>([]);
 const primaryImage = ref<string>(props.car?.image ?? existingImages.value[0] ?? '');
 
-onMounted(() => {
-    if (props.editMode || props.adminMode) {
+let removeHttpExceptionListener: (() => void) | null = null;
+
+onMounted(async () => {
+    window.addEventListener('beforeunload', flushDraftNow);
+    window.addEventListener('pagehide', flushDraftNow);
+
+    removeHttpExceptionListener = router.on('httpException', (event) => {
+        if (event.detail.response?.status === 413) {
+            event.preventDefault();
+            stepErrors.value.images =
+                'Las imágenes superan el tamaño máximo permitido por el servidor. Intenta subir menos fotos o de menor tamaño.';
+            step.value = 3;
+            toast.error('Las imágenes son demasiado pesadas (error 413). Reduce la cantidad o peso de las fotos.');
+        }
+    });
+
+    if (!draftEnabled.value) {
         draftReady.value = true;
         return;
     }
 
+    restoringDraft.value = true;
+
     try {
-        const raw = window.localStorage.getItem(DRAFT_KEY);
+        const draft = readVendeDraft(draftUserId.value);
+        const savedImages = await readVendeDraftImages(draftUserId.value);
 
-        if (raw) {
-            const draft = JSON.parse(raw) as Record<string, unknown>;
+        if (draft) {
+            const restoredVersionId = typeof draft.data.version_id === 'string' ? draft.data.version_id : '';
+            const availablePlanKeys = new Set(props.plans.map((plan) => plan.key_name));
 
-            for (const key of Object.keys(draft)) {
-                if (key in form && key !== 'images' && key !== 'payment_method' && key !== 'plan_key') {
-                    (form as unknown as Record<string, unknown>)[key] = draft[key];
+            for (const key of Object.keys(draft.data)) {
+                if (key === 'images' || key === 'payment_method' || !(key in form)) {
+                    continue;
                 }
+
+                if (key === 'plan_key') {
+                    const candidatePlan = String(draft.data.plan_key ?? '');
+                    if (!props.activePlan && availablePlanKeys.has(candidatePlan)) {
+                        form.plan_key = candidatePlan;
+                    }
+                    continue;
+                }
+
+                (form as unknown as Record<string, unknown>)[key] = draft.data[key];
             }
+
+            if (savedImages.length > 0) {
+                form.images = savedImages.slice(0, 12);
+                primaryImage.value = draft.primaryImage || 'new:0';
+            }
+
+            if (form.model_id && form.year) {
+                await loadVersions(false, restoredVersionId);
+            }
+
+            const maxSafeStep = form.images.length > 0 ? 4 : 3;
+            step.value = Math.max(1, Math.min(draft.step || 1, maxSafeStep));
+            draftSavedAt.value = draft.updatedAt;
+            draftRestored.value = true;
         }
     } catch {
         clearDraft();
     } finally {
+        await nextTick();
+        restoringDraft.value = false;
         draftReady.value = true;
     }
 });
@@ -420,7 +521,14 @@ watch(
 );
 
 onBeforeUnmount(() => {
+    flushDraftNow();
+    window.removeEventListener('beforeunload', flushDraftNow);
+    window.removeEventListener('pagehide', flushDraftNow);
+    removeHttpExceptionListener?.();
+    if (draftTimer) clearTimeout(draftTimer);
     if (priceTimer) clearTimeout(priceTimer);
+    if (versionsTimer) clearTimeout(versionsTimer);
+    previewUrls.value.forEach((url) => URL.revokeObjectURL(url));
     resetPriceSuggestions();
 });
 
@@ -519,7 +627,7 @@ watch(
     { deep: true },
 );
 
-const loadVersions = async (force = false) => {
+const loadVersions = async (force = false, preferredVersionId?: string) => {
     if (!form.model_id || !form.year) {
         versions.value = [];
         form.version_id = '';
@@ -557,7 +665,11 @@ const loadVersions = async (force = false) => {
             versions.value = [currentVersion, ...versions.value];
         }
 
-        if (form.version_id && !versions.value.some((version) => version.id === form.version_id)) {
+        const desiredVersionId = preferredVersionId ?? form.version_id;
+
+        if (desiredVersionId && versions.value.some((version) => version.id === desiredVersionId)) {
+            form.version_id = desiredVersionId;
+        } else if (form.version_id && !versions.value.some((version) => version.id === form.version_id)) {
             form.version_id = '';
         }
     } catch (error) {
@@ -572,36 +684,75 @@ const loadVersions = async (force = false) => {
 watch(
     () => [form.brand_id, form.model_id, form.year],
     () => {
+        if (restoringDraft.value) return;
+
         versions.value = [];
         form.version_id = '';
         versionsError.value = '';
 
         if (versionsTimer) clearTimeout(versionsTimer);
-        versionsTimer = setTimeout(loadVersions, 600);
+        versionsTimer = setTimeout(() => void loadVersions(), 600);
     },
 );
+
+const loadImageElement = (file: File): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void; cleanup: () => void } | null> => {
+    if (typeof createImageBitmap === 'function') {
+        return createImageBitmap(file)
+            .then((bitmap) => ({
+                width: bitmap.width,
+                height: bitmap.height,
+                draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => ctx.drawImage(bitmap, 0, 0, w, h),
+                cleanup: () => bitmap.close?.(),
+            }))
+            .catch(() => loadViaHtmlImage(file));
+    }
+
+    return loadViaHtmlImage(file);
+};
+
+const loadViaHtmlImage = (file: File): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void; cleanup: () => void } | null> =>
+    new Promise((resolve) => {
+        const objectUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            resolve({
+                width: img.naturalWidth || img.width,
+                height: img.naturalHeight || img.height,
+                draw: (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h),
+                cleanup: () => URL.revokeObjectURL(objectUrl),
+            });
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            resolve(null);
+        };
+        img.src = objectUrl;
+    });
 
 const compressImage = async (file: File): Promise<File> => {
     if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
 
-    try {
-        const bitmap = await createImageBitmap(file);
-        const maxSide = 1920;
-        const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const source = await loadImageElement(file);
+    if (!source) return file;
 
-        if (scale === 1 && file.size <= 2 * 1024 * 1024) return file;
+    try {
+        const maxSide = 1600;
+        const scale = Math.min(1, maxSide / Math.max(source.width, source.height));
+
+        if (scale === 1 && file.size <= 600 * 1024) {
+            return file;
+        }
 
         const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        canvas.width = Math.max(1, Math.round(source.width * scale));
+        canvas.height = Math.max(1, Math.round(source.height * scale));
         const context = canvas.getContext('2d');
 
         if (!context) return file;
 
-        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        bitmap.close?.();
+        source.draw(context, canvas.width, canvas.height);
 
-        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
 
         if (!blob || blob.size >= file.size) return file;
 
@@ -611,18 +762,44 @@ const compressImage = async (file: File): Promise<File> => {
         });
     } catch {
         return file;
+    } finally {
+        source.cleanup();
     }
 };
+
+const totalUploadBytes = computed(() => form.images.reduce((sum, file) => sum + file.size, 0));
+const totalUploadMb = computed(() => (totalUploadBytes.value / (1024 * 1024)).toFixed(1));
+const compressingImages = ref(false);
 
 const onFiles = async (event: Event) => {
     const input = event.target as HTMLInputElement;
     if (!input.files) return;
-    const availableSlots = Math.max(12 - existingImages.value.length, 0);
+    const availableSlots = Math.max(12 - existingImages.value.length - form.images.length, 0);
+    if (availableSlots === 0) {
+        input.value = '';
+        toast.info('Ya alcanzaste el límite de 12 fotografías.');
+        return;
+    }
     const selected = Array.from(input.files).slice(0, availableSlots);
     input.value = '';
     stepErrors.value.images = '';
-    const compressed = await Promise.all(selected.map((file) => compressImage(file)));
-    form.images = [...form.images, ...compressed].slice(0, availableSlots);
+    compressingImages.value = true;
+    try {
+        const compressed = await Promise.all(selected.map((file) => compressImage(file)));
+        const valid = compressed.filter((file) => {
+            if (file.size > 8 * 1024 * 1024) {
+                toast.error(`La imagen "${file.name}" supera el límite de 8 MB incluso tras optimizarla.`);
+                return false;
+            }
+            return true;
+        });
+        form.images = [...form.images, ...valid].slice(0, Math.max(12 - existingImages.value.length, 0));
+        if (!primaryImage.value && form.images.length > 0) {
+            primaryImage.value = 'new:0';
+        }
+    } finally {
+        compressingImages.value = false;
+    }
 };
 
 const removeImage = (index: number) => {
@@ -646,9 +823,16 @@ const setPrimaryImage = (value: string) => {
     primaryImage.value = value;
 };
 
-const previewUrls = computed(() => {
-    return form.images.map((file) => URL.createObjectURL(file));
-});
+const previewUrls = ref<string[]>([]);
+
+watch(
+    () => form.images,
+    (files) => {
+        previewUrls.value.forEach((url) => URL.revokeObjectURL(url));
+        previewUrls.value = files.map((file) => URL.createObjectURL(file));
+    },
+    { immediate: true },
+);
 
 const previewImage = computed(() => {
     if (primaryImage.value.startsWith('new:')) {
@@ -748,10 +932,10 @@ const goBack = () => {
                     Para garantizar la seguridad de compradores y vendedores, necesitas una cuenta activa en WeCar.
                 </p>
                 <div class="mt-8 flex flex-col sm:flex-row justify-center gap-3">
-                    <Button as="a" href="/login" variant="outline" size="lg" class="w-full sm:w-auto">
+                    <Button as="a" href="/login?redirect=/vende" variant="outline" size="lg" class="w-full sm:w-auto">
                         Iniciar sesión
                     </Button>
-                    <Button as="a" href="/registro" variant="hero" size="lg" class="w-full sm:w-auto shadow-elegant">
+                    <Button as="a" href="/registro?redirect=/vende" variant="hero" size="lg" class="w-full sm:w-auto shadow-elegant">
                         Crear cuenta gratis
                     </Button>
                 </div>
@@ -768,15 +952,32 @@ const goBack = () => {
                 </p>
             </div>
 
-            <div class="mb-1 flex items-center">
-            <button
-                type="button"
-                class="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-semibold text-muted-foreground transition hover:border-primary/40 hover:text-primary"
-                @click="goBack"
-            >
-                <ChevronLeft class="h-3.5 w-3.5" /> Volver atrás
-            </button>
-        </div>
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-semibold text-muted-foreground transition hover:border-primary/40 hover:text-primary"
+                    @click="goBack"
+                >
+                    <ChevronLeft class="h-3.5 w-3.5" /> Volver atrás
+                </button>
+
+                <div
+                    v-if="draftEnabled && draftSavedAt"
+                    class="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-[11px] font-medium text-muted-foreground"
+                >
+                    <CheckCircle2 class="h-3.5 w-3.5 text-emerald-600" />
+                    <span>
+                        {{ draftRestored ? 'Borrador restaurado' : 'Borrador guardado' }} · {{ draftSavedLabel }}
+                    </span>
+                    <button
+                        type="button"
+                        class="ml-1 font-bold text-destructive hover:underline"
+                        @click="discardDraft"
+                    >
+                        Descartar
+                    </button>
+                </div>
+            </div>
 
         <!-- Barra de Progreso de 4 Pasos -->
             <div class="mb-10">
@@ -1212,11 +1413,18 @@ const goBack = () => {
                     <div class="rounded-2xl border-2 border-dashed bg-muted/20 p-8 text-center transition" :class="hasError('images') ? 'border-destructive' : 'border-border hover:border-primary/50'">
                         <Upload class="h-10 w-10 text-muted-foreground mx-auto" />
                         <p class="mt-3 text-sm font-bold text-secondary">Arrastra y suelta tus fotos aquí, o selecciónalas</p>
-                        <p class="mt-1 text-xs text-muted-foreground">Formatos JPG, PNG o WebP. Máximo 8 MB por imagen.</p>
+                        <p class="mt-1 text-xs text-muted-foreground">
+                            Formatos JPG, PNG o WebP. Se optimizan automáticamente al seleccionarlas (máx. 8 MB por imagen).
+                        </p>
                         <label class="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-xs font-bold text-primary-foreground shadow-soft transition hover:bg-primary/90" data-field="images" tabindex="0">
-                            <ImagePlus class="h-4 w-4" /> Seleccionar fotos
-                            <input type="file" multiple accept="image/jpeg,image/png,image/webp" class="hidden" @change="onFiles" />
+                            <LoaderCircle v-if="compressingImages" class="h-4 w-4 animate-spin" />
+                            <ImagePlus v-else class="h-4 w-4" />
+                            {{ compressingImages ? 'Optimizando fotos…' : 'Seleccionar fotos' }}
+                            <input type="file" multiple accept="image/jpeg,image/png,image/webp" class="hidden" :disabled="compressingImages" @change="onFiles" />
                         </label>
+                        <p v-if="form.images.length" class="mt-2 text-[11px] text-muted-foreground">
+                            Peso total optimizado: <strong>{{ totalUploadMb }} MB</strong> ({{ form.images.length }}/12 fotos)
+                        </p>
                         <p v-if="errorFor('images')" class="mt-2 text-xs font-medium text-destructive">{{ errorFor('images') }}</p>
                     </div>
 

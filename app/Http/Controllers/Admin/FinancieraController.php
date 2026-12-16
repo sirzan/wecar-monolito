@@ -8,6 +8,7 @@ use App\Models\Financiera;
 use App\Services\FinancieraPolicyService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -18,23 +19,39 @@ class FinancieraController extends Controller
 {
     public function __construct(private readonly FinancieraPolicyService $policies) {}
 
-    public function index(): Response
+    public function index(Request $request): Response
     {
         return Inertia::render('Admin/Financieras', [
-            'financieras' => Financiera::query()->orderBy('orden')->orderBy('nombre')->get(),
+            'financieras' => Financiera::query()
+                ->withCount('creditApplications')
+                ->orderBy('orden')
+                ->orderBy('nombre')
+                ->get(),
+            'canManage' => (bool) $request->user()?->hasAnyRole(['superadmin', 'manager']),
+            'canDelete' => (bool) $request->user()?->hasRole('superadmin'),
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
-        Financiera::query()->create($this->validated($request));
+        abort_unless($request->user()?->hasAnyRole(['superadmin', 'manager']), 403, 'No tienes permisos para crear financieras.');
+
+        $financiera = Financiera::query()->create($this->validated($request));
         $this->policies->bumpCatalogVersion();
+
+        Log::info('Admin created financiera', [
+            'actor_id' => $request->user()->getKey(),
+            'financiera_id' => $financiera->getKey(),
+            'slug' => $financiera->slug,
+        ]);
 
         return back()->with('success', 'Financiera creada.');
     }
 
     public function update(Request $request, Financiera $financiera): RedirectResponse
     {
+        abort_unless($request->user()?->hasAnyRole(['superadmin', 'manager']), 403, 'No tienes permisos para editar financieras.');
+
         $data = $this->validated($request, $financiera);
 
         if (($data['politicas_url'] ?? null) !== $financiera->politicas_url && blank($data['politicas_resumen'] ?? null)) {
@@ -43,6 +60,13 @@ class FinancieraController extends Controller
 
         $financiera->update($data);
         $this->policies->bumpCatalogVersion();
+
+        Log::info('Admin updated financiera', [
+            'actor_id' => $request->user()->getKey(),
+            'financiera_id' => $financiera->getKey(),
+            'slug' => $financiera->slug,
+            'activo' => $financiera->activo,
+        ]);
 
         return back()->with('success', 'Financiera actualizada.');
     }
@@ -57,14 +81,25 @@ class FinancieraController extends Controller
             ]);
         }
 
+        $financieraId = $financiera->getKey();
+        $financieraSlug = $financiera->slug;
+
         $financiera->delete();
         $this->policies->bumpCatalogVersion();
+
+        Log::warning('Admin deleted financiera', [
+            'actor_id' => $request->user()->getKey(),
+            'financiera_id' => $financieraId,
+            'slug' => $financieraSlug,
+        ]);
 
         return back()->with('success', 'Financiera eliminada.');
     }
 
-    public function syncPolicies(Financiera $financiera): RedirectResponse
+    public function syncPolicies(Request $request, Financiera $financiera): RedirectResponse
     {
+        abort_unless($request->user()?->hasAnyRole(['superadmin', 'manager']), 403, 'No tienes permisos para sincronizar políticas.');
+
         $summary = $this->policies->sync($financiera, true);
 
         if (! filled($summary)) {
@@ -85,6 +120,7 @@ class FinancieraController extends Controller
 
         $request->merge([
             'slug' => $normalizedSlug !== '' ? $normalizedSlug : null,
+            'url' => filled($request->input('url')) ? trim((string) $request->input('url')) : null,
             'politicas_url' => filled($request->input('politicas_url')) ? trim((string) $request->input('politicas_url')) : null,
         ]);
 
@@ -97,7 +133,16 @@ class FinancieraController extends Controller
             'max_vehicle_age' => ['nullable', 'integer', 'min:0', 'max:50'],
             'requires_membership' => ['boolean'],
             'logo' => ['nullable', 'string', 'max:500'],
-            'url' => ['nullable', 'url:http,https', 'max:500'],
+            'url' => [
+                'nullable',
+                'url:http,https',
+                'max:500',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (filled($value) && ! $this->policies->isSafePublicUrl((string) $value)) {
+                        $fail('La URL del sitio debe ser una dirección pública válida (http o https).');
+                    }
+                },
+            ],
             'color' => ['nullable', 'string', 'max:20'],
             'tasa_min' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'tasa_max' => ['nullable', 'numeric', 'min:0', 'max:100'],

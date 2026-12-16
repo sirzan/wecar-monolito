@@ -16,12 +16,25 @@ class AdminNewUserRegistered extends Mailable implements ShouldQueue
 {
     use Queueable, SerializesModels;
 
+    public int $tries = 5;
+
+    public bool $deleteWhenMissingModels = true;
+
     public function __construct(
         public User $user,
         public string $source = 'register',
         public ?Agency $agency = null,
     ) {
         $this->onQueue('emails');
+        $this->afterCommit();
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    public function backoff(): array
+    {
+        return [10, 30, 90, 180];
     }
 
     public function envelope(): Envelope

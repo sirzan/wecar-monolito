@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
+import { toast } from 'vue-sonner';
 import { ExternalLink, Loader2, Pencil, RefreshCw, Sparkles, Trash2 } from '@lucide/vue';
 import AdminLayout from '@/layouts/AdminLayout.vue';
 import Button from '@/components/ui/Button.vue';
@@ -36,12 +37,19 @@ interface FinancieraItem {
     politicas_synced_at: string | null;
     orden: number;
     activo: boolean;
+    credit_applications_count?: number;
 }
 
-const props = defineProps<{ financieras: FinancieraItem[] }>();
+const props = defineProps<{
+    financieras: FinancieraItem[];
+    canManage?: boolean;
+    canDelete?: boolean;
+}>();
 
 const editingId = ref<string | null>(null);
 const syncingId = ref<string | null>(null);
+const itemToDelete = ref<FinancieraItem | null>(null);
+const deleting = ref(false);
 
 const initialValues = () => ({
     nombre: '',
@@ -83,6 +91,7 @@ const reset = () => {
 };
 
 const edit = (item: FinancieraItem) => {
+    if (!props.canManage) return;
     editingId.value = item.id;
     form.clearErrors();
     form.nombre = item.nombre;
@@ -121,6 +130,8 @@ const toNullableNumber = (value: number | string): number | null => {
 };
 
 const submit = () => {
+    if (!props.canManage) return;
+
     const transformed = form.transform((data) => ({
         ...data,
         max_vehicle_age: toNullableNumber(data.max_vehicle_age),
@@ -148,7 +159,7 @@ const submit = () => {
 };
 
 const syncPolicies = (item: FinancieraItem) => {
-    if (syncingId.value) {
+    if (!props.canManage || syncingId.value) {
         return;
     }
 
@@ -173,16 +184,70 @@ const syncPolicies = (item: FinancieraItem) => {
     );
 };
 
-const destroy = (item: FinancieraItem) => {
-    if (!window.confirm(`¿Eliminar ${item.nombre}?`)) return;
-    router.delete(`/admin/financieras/${item.id}`, {
+const askDestroy = (item: FinancieraItem) => {
+    if (!props.canDelete) return;
+    itemToDelete.value = item;
+};
+
+const confirmDestroy = () => {
+    if (!itemToDelete.value || !props.canDelete || (itemToDelete.value.credit_applications_count ?? 0) > 0) return;
+
+    const target = itemToDelete.value;
+    deleting.value = true;
+    router.delete(`/admin/financieras/${target.id}`, {
         preserveScroll: true,
+        onError: (errors) => {
+            const first = Object.values(errors)[0];
+            toast.error(first || 'No se pudo eliminar la financiera.');
+        },
         onSuccess: () => {
-            if (editingId.value === item.id) {
+            if (editingId.value === target.id) {
                 reset();
             }
+            itemToDelete.value = null;
+        },
+        onFinish: () => {
+            deleting.value = false;
         },
     });
+};
+
+const deactivateInstead = (item: FinancieraItem) => {
+    if (!props.canManage) return;
+    router.patch(
+        `/admin/financieras/${item.id}`,
+        {
+            nombre: item.nombre,
+            slug: item.slug,
+            tipo: item.tipo,
+            vehicle_condition: item.vehicle_condition,
+            brand_scope: (item.brand_scope ?? []).join(', '),
+            max_vehicle_age: item.max_vehicle_age,
+            requires_membership: item.requires_membership,
+            aplica_para: item.aplica_para,
+            url: item.url,
+            tasa_min: item.tasa_min,
+            tasa_max: item.tasa_max,
+            cat_min: item.cat_min,
+            cat_max: item.cat_max,
+            enganche_pct: item.enganche_pct,
+            plazo_max: item.plazo_max,
+            score_min: item.score_min,
+            destacado: item.destacado,
+            contacto: item.contacto,
+            notas: item.notas,
+            politicas_url: item.politicas_url,
+            politicas_resumen: item.politicas_resumen,
+            orden: item.orden,
+            activo: false,
+        },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                itemToDelete.value = null;
+            },
+        },
+    );
 };
 </script>
 
@@ -195,13 +260,13 @@ const destroy = (item: FinancieraItem) => {
                     Bancos y financieras mostradas en el comparador de crédito y analizadas por la IA.
                 </p>
             </div>
-            <Button v-if="editingId" type="button" variant="outline" size="sm" @click="reset">
+            <Button v-if="canManage && editingId" type="button" variant="outline" size="sm" @click="reset">
                 Nueva financiera
             </Button>
         </div>
 
-        <div class="mt-6 grid gap-6 lg:grid-cols-[400px_1fr]">
-            <form class="rounded-2xl border border-border bg-card/50 p-5" @submit.prevent="submit">
+        <div class="mt-6 grid gap-6" :class="canManage ? 'lg:grid-cols-[400px_1fr]' : ''">
+            <form v-if="canManage" class="rounded-2xl border border-border bg-card/50 p-5" @submit.prevent="submit">
                 <h2 class="font-semibold">{{ editingId ? 'Editar financiera' : 'Nueva financiera' }}</h2>
                 <div class="mt-4 space-y-3">
                     <div>
@@ -371,12 +436,13 @@ const destroy = (item: FinancieraItem) => {
                     <thead class="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
                         <tr>
                             <th class="p-4">Financiera</th>
+                            <th class="p-4">Sitio web</th>
                             <th class="p-4">Tipo</th>
                             <th class="p-4">Tasa</th>
                             <th class="p-4">Plazo</th>
                             <th class="p-4">Políticas IA</th>
                             <th class="p-4">Activa</th>
-                            <th class="p-4 text-right">Acciones</th>
+                            <th v-if="canManage || canDelete" class="p-4 text-right">Acciones</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-border">
@@ -384,6 +450,18 @@ const destroy = (item: FinancieraItem) => {
                             <td class="p-4">
                                 <p class="font-medium">{{ item.nombre }} <span v-if="item.destacado" class="text-xs text-primary">★</span></p>
                                 <p class="text-xs text-muted-foreground">{{ item.slug }}</p>
+                            </td>
+                            <td class="p-4">
+                                <a
+                                    v-if="item.url"
+                                    :href="item.url"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                                >
+                                    Sitio oficial <ExternalLink class="h-3 w-3" />
+                                </a>
+                                <span v-else class="text-xs text-muted-foreground">—</span>
                             </td>
                             <td class="p-4 text-muted-foreground">{{ item.tipo }}</td>
                             <td class="p-4 text-muted-foreground">{{ item.tasa_min ?? '—' }}% – {{ item.tasa_max ?? '—' }}%</td>
@@ -415,9 +493,10 @@ const destroy = (item: FinancieraItem) => {
                                     {{ item.activo ? 'Activa' : 'Inactiva' }}
                                 </span>
                             </td>
-                            <td class="p-4">
+                            <td v-if="canManage || canDelete" class="p-4">
                                 <div class="flex justify-end gap-1">
                                     <Button
+                                        v-if="canManage"
                                         variant="ghost"
                                         size="sm"
                                         :title="item.politicas_url ? 'Leer políticas desde URL' : 'Buscar políticas con IA'"
@@ -427,13 +506,57 @@ const destroy = (item: FinancieraItem) => {
                                         <Loader2 v-if="syncingId === item.id" class="h-4 w-4 animate-spin text-primary" />
                                         <RefreshCw v-else class="h-4 w-4 text-primary" />
                                     </Button>
-                                    <Button variant="ghost" size="sm" @click="edit(item)"><Pencil class="h-4 w-4" /></Button>
-                                    <Button variant="ghost" size="sm" class="text-destructive" @click="destroy(item)"><Trash2 class="h-4 w-4" /></Button>
+                                    <Button v-if="canManage" variant="ghost" size="sm" @click="edit(item)"><Pencil class="h-4 w-4" /></Button>
+                                    <Button v-if="canDelete" variant="ghost" size="sm" class="text-destructive" @click="askDestroy(item)"><Trash2 class="h-4 w-4" /></Button>
                                 </div>
                             </td>
                         </tr>
                     </tbody>
                 </table>
+            </div>
+        </div>
+
+        <div
+            v-if="itemToDelete"
+            class="fixed inset-0 z-50 grid place-items-center bg-secondary/60 p-4 backdrop-blur-sm"
+            @click.self="itemToDelete = null"
+        >
+            <div class="w-full max-w-md rounded-3xl border border-border bg-card p-6 shadow-elegant">
+                <h2 class="text-lg font-black text-secondary">Eliminar financiera</h2>
+                <p class="mt-2 text-sm text-muted-foreground">
+                    ¿Seguro que deseas eliminar <strong class="text-secondary">{{ itemToDelete.nombre }}</strong>? Esta acción no se puede deshacer.
+                </p>
+
+                <div
+                    v-if="(itemToDelete.credit_applications_count ?? 0) > 0"
+                    class="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900"
+                >
+                    <p class="font-bold">
+                        Esta financiera tiene {{ itemToDelete.credit_applications_count }} solicitud(es) de crédito asociadas.
+                    </p>
+                    <p class="mt-1">
+                        Para proteger el historial, no puede eliminarse directamente. Puedes desactivarla para ocultarla de nuevas solicitudes.
+                    </p>
+                </div>
+
+                <div class="mt-6 flex justify-end gap-2">
+                    <Button variant="outline" @click="itemToDelete = null">Cancelar</Button>
+                    <Button
+                        v-if="(itemToDelete.credit_applications_count ?? 0) > 0 && canManage"
+                        variant="default"
+                        @click="deactivateInstead(itemToDelete)"
+                    >
+                        Desactivar en su lugar
+                    </Button>
+                    <Button
+                        v-else
+                        variant="destructive"
+                        :disabled="deleting"
+                        @click="confirmDestroy"
+                    >
+                        {{ deleting ? 'Eliminando…' : 'Eliminar financiera' }}
+                    </Button>
+                </div>
             </div>
         </div>
     </div>

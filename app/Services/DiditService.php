@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\DiditException;
 use App\Models\Profile;
 use App\Models\User;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -50,23 +51,32 @@ class DiditService
             throw new DiditException(422, 'Didit no está configurado.');
         }
 
+        $payload = [
+            'workflow_id' => (string) config('services.didit.workflow_id'),
+            'vendor_data' => $user->getKey(),
+            'language' => 'es',
+            'metadata' => [
+                'user_id' => $user->getKey(),
+            ],
+            'contact_details' => [
+                'email' => $user->email,
+                'send_notification_emails' => false,
+            ],
+        ];
+
+        $callback = $this->resolvedCallbackUrl();
+
+        if ($callback !== null) {
+            $payload['callback'] = $callback;
+            $payload['callback_method'] = 'both';
+        }
+
         $response = Http::acceptJson()
             ->withHeaders(['x-api-key' => (string) config('services.didit.api_key')])
+            ->connectTimeout(8)
             ->timeout(20)
-            ->post($this->url('/v3/session/'), [
-                'workflow_id' => (string) config('services.didit.workflow_id'),
-                'vendor_data' => $user->getKey(),
-                'callback' => $this->callbackUrl(),
-                'callback_method' => 'both',
-                'language' => 'es',
-                'metadata' => [
-                    'user_id' => $user->getKey(),
-                ],
-                'contact_details' => [
-                    'email' => $user->email,
-                    'send_notification_emails' => false,
-                ],
-            ]);
+            ->retry(2, 300, fn (\Throwable $exception): bool => $exception instanceof ConnectionException, throw: false)
+            ->post($this->url('/v3/session/'), $payload);
 
         if ($response->failed()) {
             throw $this->exceptionFromResponse($response);
@@ -253,7 +263,9 @@ class DiditService
         try {
             $response = Http::acceptJson()
                 ->withHeaders(['x-api-key' => (string) config('services.didit.api_key')])
+                ->connectTimeout(8)
                 ->timeout(20)
+                ->retry(2, 300, fn (\Throwable $exception): bool => $exception instanceof ConnectionException, throw: false)
                 ->get($this->url('/v3/session/'.rawurlencode($sessionId).'/decision/'));
         } catch (\Throwable $exception) {
             report($exception);
@@ -390,9 +402,48 @@ class DiditService
 
     public function callbackUrl(): string
     {
-        $configured = (string) config('services.didit.callback_url', '');
+        $configured = trim((string) config('services.didit.callback_url', ''));
 
         return $configured !== '' ? $configured : route('panel.identity.callback');
+    }
+
+    /**
+     * Devuelve la URL de callback apta para Didit v3. Si no se configuró DIDIT_CALLBACK_URL
+     * y el entorno actual es HTTP local o IP privada, se omite para evitar rechazos HTTP 400.
+     */
+    private function resolvedCallbackUrl(): ?string
+    {
+        $configured = trim((string) config('services.didit.callback_url', ''));
+
+        if ($configured !== '') {
+            return $configured;
+        }
+
+        $generated = route('panel.identity.callback');
+        $parts = parse_url($generated);
+
+        if (! is_array($parts)) {
+            return null;
+        }
+
+        $scheme = Str::lower((string) ($parts['scheme'] ?? ''));
+        $host = Str::lower((string) ($parts['host'] ?? ''));
+
+        if ($scheme !== 'https') {
+            return null;
+        }
+
+        if (
+            $host === ''
+            || $host === 'localhost'
+            || str_ends_with($host, '.local')
+            || (filter_var($host, FILTER_VALIDATE_IP) !== false
+                && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false)
+        ) {
+            return null;
+        }
+
+        return $generated;
     }
 
     private function url(string $path): string
