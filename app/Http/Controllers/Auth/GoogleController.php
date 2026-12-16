@@ -25,6 +25,8 @@ class GoogleController extends Controller
             return redirect()->route('login')->with('error', 'El inicio de sesión con Google no está configurado.');
         }
 
+        $this->redirector->storeIntended($request, $request->query('redirect'));
+
         try {
             return Socialite::driver('google')->redirect();
         } catch (\Throwable $exception) {
