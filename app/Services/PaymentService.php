@@ -20,6 +20,7 @@ class PaymentService
         private readonly SearchTokenService $tokens,
         private readonly MembershipService $memberships,
         private readonly PublicationPlanService $publicationPlans,
+        private readonly AdminNotificationService $adminNotifications,
     ) {}
 
     /**
@@ -105,10 +106,14 @@ class PaymentService
             return;
         }
 
-        $payment->refresh()->load(['user', 'subscription.plan', 'subscription.car']);
+        $payment->refresh()->load(['user', 'subscription.plan', 'subscription.car', 'subscription.agency']);
 
         if ($payment->user) {
             Mail::to($payment->user->email)->queue(new PaymentReceipt($payment));
+        }
+
+        if ($payment->subscription) {
+            $this->adminNotifications->notifyPlanPurchased($payment->subscription, $payment);
         }
     }
 

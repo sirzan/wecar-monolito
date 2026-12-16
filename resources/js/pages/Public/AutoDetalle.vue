@@ -1,11 +1,6 @@
 <script setup lang="ts">
-<<<<<<< HEAD
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Link, router } from '@inertiajs/vue3';
-=======
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
->>>>>>> c98a91899c030076714e5c12c7f6d13d1cab8374
 import {
     AlertCircle,
     ArrowRight,
@@ -152,22 +147,6 @@ const showFullDescription = ref(false);
 const favorites = useFavoritesStore();
 const isFavorite = computed(() => (isExternal.value ? favorites.hasExternal(props.car.id) : favorites.has(props.car.id)));
 
-<<<<<<< HEAD
-
-onMounted(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-    similarTimer = setInterval(() => {
-        if (!similarPaused.value) advanceSimilar();
-    }, 4000);
-});
-
-onBeforeUnmount(() => {
-    if (similarTimer) clearInterval(similarTimer);
-});
-
-onMounted(() => void favorites.bootstrap());
-=======
 // Finance Calculator State
 const downPaymentPct = ref(20);
 const termMonths = ref(48);
@@ -190,6 +169,16 @@ onMounted(() => {
     if (draft?.autoReopen && page.props.auth?.user) {
         financiarOpen.value = true;
     }
+
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        similarTimer = setInterval(() => {
+            if (!similarPaused.value) advanceSimilar();
+        }, 4000);
+    }
+});
+
+onBeforeUnmount(() => {
+    if (similarTimer) clearInterval(similarTimer);
 });
 
 watch(
@@ -203,7 +192,6 @@ watch(
         });
     },
 );
->>>>>>> c98a91899c030076714e5c12c7f6d13d1cab8374
 
 const formatPrice = (value: number) => {
     const amount = Number(value);

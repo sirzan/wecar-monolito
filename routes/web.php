@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AiSearchController;
+use App\Http\Controllers\AssistantController;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\CarPriceSuggestionController;
@@ -95,6 +96,7 @@ Route::post('/webhooks/didit', [DiditController::class, 'webhook'])->name('webho
 Route::post('/api/webhooks/didit', [DiditController::class, 'webhook'])->name('webhooks.didit.api');
 
 Route::post('/api/ai-search', AiSearchController::class)->middleware('throttle:ai-search')->name('ai-search');
+Route::post('/api/assistant/chat', [AssistantController::class, 'chat'])->middleware('throttle:ai-chatbot')->name('assistant.chat');
 Route::get('/api/credito/financieras', [CreditController::class, 'financieras'])->name('credit.financieras');
 Route::post('/api/credito/evaluar', [CreditController::class, 'evaluate'])->middleware('throttle:30,1')->name('credit.evaluate');
 Route::post('/credito/cotizacion/pdf', [CreditController::class, 'quotePdf'])->middleware('throttle:20,1')->name('credit.quote.simulate');

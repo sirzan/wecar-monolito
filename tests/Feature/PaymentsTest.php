@@ -325,6 +325,7 @@ it('returns external search results when firecrawl is configured', function () {
 
 it('returns 422 for external search without firecrawl key', function () {
     config()->set('services.firecrawl.key', null);
+    config()->set('services.apify.token', null);
 
     $this->postJson('/api/external-search', paymentExternalCriteria())->assertStatus(422);
 });

@@ -203,15 +203,15 @@ class PublicController extends Controller
             ->published()
             ->with(['brand', 'model', 'version', 'status', 'agency', 'owner.profile']);
 
-        $query->when($filters['q'] ?? null, function (Builder $query, string $q) {
-<<<<<<< HEAD
+        $query->when($filters['q'] ?? null, function (Builder $query, string $q) use ($filters) {
             $stopwords = ['de', 'del', 'la', 'el', 'los', 'las', 'en', 'con', 'para', 'hasta', 'menos', 'por', 'un', 'una', 'y', 'o', 'al'];
-            $tokens = collect(preg_split('/\s+/u', mb_strtolower(trim($q))) ?: [])
+            $tokens = collect(preg_split('/[\s,]+/u', trim($q)) ?: [])
                 ->map(fn (string $token) => trim($token, " .,;:\t\n\r\0\x0B"))
                 ->filter(fn (string $token) => $token !== ''
-                    && ! in_array($token, $stopwords, true)
+                    && ! in_array(mb_strtolower($token), $stopwords, true)
                     && (mb_strlen($token) >= 2 || is_numeric($token)))
-                ->unique()
+                ->unique(fn (string $token) => mb_strtolower($token))
+                ->take(6)
                 ->values();
 
             if ($tokens->isEmpty()) {
@@ -219,25 +219,6 @@ class PublicController extends Controller
             }
 
             foreach ($tokens as $token) {
-                $like = '%'.$token.'%';
-                $query->where(function (Builder $query) use ($token, $like) {
-                    $query->whereRaw('LOWER(COALESCE(description, \'\')) LIKE ?', [$like])
-                        ->orWhereHas('brand', fn (Builder $brand) => $brand
-                            ->whereRaw('LOWER(name) LIKE ?', [$like])
-                            ->orWhereRaw('LOWER(slug) LIKE ?', [$like]))
-                        ->orWhereHas('model', fn (Builder $model) => $model
-                            ->whereRaw('LOWER(name) LIKE ?', [$like]))
-                        ->orWhereHas('version', fn (Builder $version) => $version
-                            ->whereRaw('LOWER(name) LIKE ?', [$like]));
-
-                    if (is_numeric($token) && mb_strlen($token) === 4) {
-=======
-            $tokens = array_values(array_filter(
-                preg_split('/[\s,]+/u', trim($q)) ?: [],
-                static fn (string $token): bool => mb_strlen($token) >= 2,
-            ));
-
-            foreach (array_slice($tokens, 0, 6) as $token) {
                 $term = '%'.$token.'%';
                 $query->where(function (Builder $query) use ($term, $token) {
                     $query->whereLike('description', $term)
@@ -246,19 +227,19 @@ class PublicController extends Controller
                         ->orWhereLike('transmission', $term)
                         ->orWhereLike('fuel', $term)
                         ->orWhereLike('color', $term)
-                        ->orWhereHas('brand', fn (Builder $query) => $query->whereLike('name', $term))
-                        ->orWhereHas('model', fn (Builder $query) => $query->whereLike('name', $term))
-                        ->orWhereHas('version', fn (Builder $query) => $query->whereLike('name', $term));
+                        ->orWhereHas('brand', fn (Builder $brand) => $brand
+                            ->whereLike('name', $term)
+                            ->orWhereLike('slug', $term))
+                        ->orWhereHas('model', fn (Builder $model) => $model->whereLike('name', $term))
+                        ->orWhereHas('version', fn (Builder $version) => $version->whereLike('name', $term));
 
                     if (preg_match('/^(19|20)\d{2}$/', $token) === 1) {
->>>>>>> c98a91899c030076714e5c12c7f6d13d1cab8374
                         $query->orWhere('year', (int) $token);
                     }
                 });
             }
-<<<<<<< HEAD
 
-            if (! empty($q)) {
+            if (($filters['sort'] ?? 'recent') === 'recent' && trim($q) !== '') {
                 $fullLike = '%'.mb_strtolower(trim($q)).'%';
                 $query->orderByRaw(
                     '(CASE WHEN EXISTS (SELECT 1 FROM car_brands b WHERE b.id = cars.brand_id AND (LOWER(b.name) LIKE ? OR LOWER(b.slug) LIKE ?)) THEN 4 ELSE 0 END'
@@ -267,8 +248,6 @@ class PublicController extends Controller
                     [$fullLike, $fullLike, $fullLike, $fullLike],
                 );
             }
-=======
->>>>>>> c98a91899c030076714e5c12c7f6d13d1cab8374
         });
 
         $query->when($filters['brand'] ?? null, fn (Builder $query, string $brand) => $query->whereRelation('brand', 'slug', $brand));
@@ -306,27 +285,51 @@ class PublicController extends Controller
             default => $query->orderByDesc('published_at')->orderByDesc('created_at'),
         };
 
-        $cars = $query->paginate(24)->withQueryString();
-        $storedExternal = $this->externalSearch->searchStored($request->user(), $filters, 24);
+        $perPage = 24;
+        $currentPage = max(1, (int) $request->integer('page', 1));
+        $globalOffset = ($currentPage - 1) * $perPage;
+        $localTotal = (clone $query)->count();
+
+        $localCars = $globalOffset < $localTotal
+            ? (clone $query)
+                ->offset($globalOffset)
+                ->limit(min($perPage, $localTotal - $globalOffset))
+                ->get()
+            : collect();
+
+        $externalLimit = max(0, $perPage - $localCars->count());
+        $externalOffset = max(0, $globalOffset - $localTotal);
+        $storedExternal = $this->externalSearch->searchStored(
+            $request->user(),
+            $filters,
+            $externalLimit,
+            $externalOffset,
+        );
+
+        $combinedTotal = $localTotal + $storedExternal['total'];
+        $combinedLastPage = max(1, (int) ceil($combinedTotal / $perPage));
 
         return Inertia::render('Public/Comprar', [
             'filters' => $filters,
             'cars' => [
-                'data' => CarResource::collection($cars->items())->resolve($request),
+                'data' => CarResource::collection($localCars)->resolve($request),
                 'meta' => [
-                    'current_page' => $cars->currentPage(),
-                    'last_page' => $cars->lastPage(),
-                    'per_page' => $cars->perPage(),
-                    'total' => $cars->total(),
+                    'current_page' => $currentPage,
+                    'last_page' => $combinedLastPage,
+                    'per_page' => $perPage,
+                    'total' => $localTotal,
                 ],
             ],
+            'pagination' => [
+                'current_page' => $currentPage,
+                'last_page' => $combinedLastPage,
+                'per_page' => $perPage,
+                'total' => $combinedTotal,
+                'base_path' => '/'.ltrim($request->path(), '/'),
+            ],
             'options' => $this->catalogOptions(),
-<<<<<<< HEAD
-            'externalCars' => $this->externalSearch->cached($request->user(), 30)['results'],
-=======
             'externalCars' => $storedExternal['results'],
             'externalTotal' => $storedExternal['total'],
->>>>>>> c98a91899c030076714e5c12c7f6d13d1cab8374
             'smartSearch' => $request->boolean('smart'),
             'seo' => $seo,
         ]);

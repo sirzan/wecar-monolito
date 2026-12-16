@@ -7,6 +7,7 @@ import Footer from '@/components/site/Footer.vue';
 import CompareBar from '@/components/site/CompareBar.vue';
 import MobileBottomNav from '@/components/site/MobileBottomNav.vue';
 import SitePopups from '@/components/site/SitePopups.vue';
+import WeCarAssistantWidget from '@/components/assistant/WeCarAssistantWidget.vue';
 
 const page = usePage<{ flash: { success?: string; error?: string } }>();
 
@@ -30,6 +31,7 @@ watch(
         <CompareBar />
         <SitePopups />
         <MobileBottomNav />
+        <WeCarAssistantWidget />
         <Toaster position="top-center" rich-colors />
     </div>
 </template>

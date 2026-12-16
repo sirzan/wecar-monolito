@@ -1,0 +1,676 @@
+<?php
+
+namespace App\Services\Assistant;
+
+use App\Http\Resources\CarResource;
+use App\Models\Car;
+use App\Models\CarBrand;
+use App\Models\CarModel;
+use App\Models\ExternalListing;
+use App\Models\Financiera;
+use App\Models\User;
+use App\Services\CreditOfferService;
+use App\Services\CreditScoringService;
+use App\Services\ExternalSearch\ExternalSearchCacheService;
+use App\Services\MembershipService;
+use App\Support\ExternalListingPresenter;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
+
+class WeCarAssistantTools
+{
+    public function __construct(
+        private readonly ExternalSearchCacheService $externalCache,
+        private readonly CreditScoringService $scoring,
+        private readonly CreditOfferService $offers,
+        private readonly MembershipService $memberships,
+    ) {}
+
+    /**
+     * Definiciones de herramientas compatibles con OpenAI Chat Completions Function Calling.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function definitions(): array
+    {
+        return [
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'search_inventory',
+                    'description' => 'Busca autos reales disponibles tanto en el catálogo local de WeCar (Car) como en anuncios externos guardados (Mercado Libre, Kavak, Seminuevos, Facebook Marketplace, Autocosmos). Úsala siempre que el usuario pida buscar, recomendar o explorar autos.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'q' => ['type' => 'string', 'description' => 'Texto libre adicional si no queda cubierto por los demás filtros.'],
+                            'brand' => ['type' => 'string', 'description' => 'Marca del auto (ej. toyota, honda, mazda, ford, volkswagen, nissan).'],
+                            'model' => ['type' => 'string', 'description' => 'Modelo del auto (ej. Corolla, Civic, CX-5, Fiesta).'],
+                            'city' => ['type' => 'string', 'description' => 'Ciudad o estado en México (ej. Monterrey, CDMX, Guadalajara, Querétaro).'],
+                            'body' => ['type' => 'string', 'description' => 'Tipo de carrocería (SUV, Sedán, Hatchback, Pickup, Coupé, Van).'],
+                            'transmission' => ['type' => 'string', 'description' => 'Transmisión (Automática, Manual, CVT).'],
+                            'fuel' => ['type' => 'string', 'description' => 'Combustible (Gasolina, Híbrido, Eléctrico, Diésel).'],
+                            'min_price' => ['type' => 'number', 'description' => 'Precio mínimo en MXN.'],
+                            'max_price' => ['type' => 'number', 'description' => 'Precio máximo en MXN.'],
+                            'min_year' => ['type' => 'integer', 'description' => 'Año mínimo del vehículo.'],
+                            'max_year' => ['type' => 'integer', 'description' => 'Año máximo del vehículo.'],
+                            'max_km' => ['type' => 'integer', 'description' => 'Kilometraje máximo.'],
+                            'sort' => ['type' => 'string', 'enum' => ['recent', 'price-asc', 'price-desc', 'year-desc', 'km-asc']],
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'get_car_details',
+                    'description' => 'Obtiene la ficha completa de un auto específico (local o externo) por su slug o id.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'slug' => ['type' => 'string', 'description' => 'Slug o identificador del vehículo.'],
+                            'kind' => ['type' => 'string', 'enum' => ['local', 'external'], 'description' => 'Tipo de anuncio si se conoce.'],
+                        ],
+                        'required' => ['slug'],
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'simulate_financing',
+                    'description' => 'Calcula una simulación o precalificación real de crédito automotriz en MXN usando el motor financiero de WeCar y las financieras activas.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'price' => ['type' => 'number', 'description' => 'Precio del auto en MXN.'],
+                            'year' => ['type' => 'integer', 'description' => 'Año del vehículo (ej. 2022).'],
+                            'brand' => ['type' => 'string', 'description' => 'Marca del vehículo (ej. Toyota).'],
+                            'model' => ['type' => 'string', 'description' => 'Modelo del vehículo (ej. Corolla).'],
+                            'condition' => ['type' => 'string', 'enum' => ['new', 'used'], 'description' => 'Condición del auto (new o used).'],
+                            'down_payment_pct' => ['type' => 'number', 'description' => 'Porcentaje de enganche (10 a 80).'],
+                            'down_payment_amount' => ['type' => 'number', 'description' => 'Monto de enganche en MXN si el usuario dio una cantidad fija en lugar de porcentaje.'],
+                            'term_months' => ['type' => 'integer', 'description' => 'Plazo en meses (12, 24, 36, 48, 60 o 72).'],
+                            'monthly_income' => ['type' => 'number', 'description' => 'Ingreso mensual neto del solicitante en MXN (opcional).'],
+                            'monthly_debts' => ['type' => 'number', 'description' => 'Deudas mensuales actuales en MXN (opcional).'],
+                            'bureau' => ['type' => 'string', 'enum' => ['excelente', 'bueno', 'regular', 'sin-historial', 'malo'], 'description' => 'Historial en Buró de Crédito (opcional).'],
+                            'employment' => ['type' => 'string', 'enum' => ['fijo', 'honorarios', 'negocio', 'eventual'], 'description' => 'Tipo de empleo (opcional).'],
+                            'tenure_years' => ['type' => 'number', 'description' => 'Antigüedad laboral en años (opcional).'],
+                            'age' => ['type' => 'integer', 'description' => 'Edad del solicitante (opcional).'],
+                        ],
+                        'required' => ['price'],
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'list_financieras_policies',
+                    'description' => 'Consulta las financieras activas en WeCar, sus tasas, enganche mínimo, edad máxima de vehículo permitida y políticas/requisitos.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'name' => ['type' => 'string', 'description' => 'Nombre o slug parcial de la financiera (ej. BBVA, Santander, Kavak).'],
+                            'type' => ['type' => 'string', 'enum' => ['banco', 'financiera_marca', 'autofinanciamiento', 'prendaria', 'fintech']],
+                            'vehicle_age' => ['type' => 'integer', 'description' => 'Antigüedad del vehículo en años para filtrar financieras que lo acepten.'],
+                            'max_down_payment_pct' => ['type' => 'number', 'description' => 'Enganche máximo disponible del cliente en porcentaje.'],
+                        ],
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     * @return array{
+     *     modelPayload: array<string, mixed>,
+     *     cars?: array<int, array<string, mixed>>,
+     *     financing?: array<string, mixed>|null,
+     *     catalogUrl?: string|null
+     * }
+     */
+    public function execute(string $name, array $arguments, ?User $user = null): array
+    {
+        return match ($name) {
+            'search_inventory' => $this->searchInventory($arguments),
+            'get_car_details' => $this->getCarDetails($arguments),
+            'simulate_financing' => $this->simulateFinancing($arguments, $user),
+            'list_financieras_policies' => $this->listFinancierasPolicies($arguments),
+            default => [
+                'modelPayload' => ['error' => 'Herramienta no soportada.'],
+            ],
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @return array{modelPayload: array<string, mixed>, cars: array<int, array<string, mixed>>, catalogUrl: string}
+     */
+    public function searchInventory(array $args): array
+    {
+        $filters = $this->normalizeSearchFilters($args);
+
+        $localQuery = Car::query()
+            ->published()
+            ->with(['brand', 'model', 'version', 'status', 'agency']);
+
+        if (filled($filters['q'] ?? null)) {
+            $tokens = array_values(array_filter(
+                preg_split('/[\s,]+/u', trim((string) $filters['q'])) ?: [],
+                static fn (string $token): bool => mb_strlen($token) >= 2,
+            ));
+
+            foreach (array_slice($tokens, 0, 5) as $token) {
+                $term = '%'.$token.'%';
+                $localQuery->where(function (Builder $query) use ($term, $token) {
+                    $query->whereLike('description', $term)
+                        ->orWhereLike('city', $term)
+                        ->orWhereLike('body', $term)
+                        ->orWhereLike('transmission', $term)
+                        ->orWhereLike('fuel', $term)
+                        ->orWhereHas('brand', fn (Builder $q) => $q->whereLike('name', $term))
+                        ->orWhereHas('model', fn (Builder $q) => $q->whereLike('name', $term))
+                        ->orWhereHas('version', fn (Builder $q) => $q->whereLike('name', $term));
+
+                    if (preg_match('/^(19|20)\d{2}$/', $token) === 1) {
+                        $query->orWhere('year', (int) $token);
+                    }
+                });
+            }
+        }
+
+        if (filled($filters['brand'] ?? null)) {
+            $localQuery->whereRelation('brand', 'slug', $filters['brand']);
+        }
+        if (filled($filters['model'] ?? null)) {
+            $localQuery->where('model_id', $filters['model']);
+        }
+        if (filled($filters['city'] ?? null)) {
+            $city = (string) $filters['city'];
+            $lower = Str::lower(Str::ascii($city));
+            $variants = in_array($lower, ['cdmx', 'ciudad de mexico', 'distrito federal'], true)
+                ? ['CDMX', 'Ciudad de México', 'Ciudad de Mexico', 'Distrito Federal']
+                : [$city];
+
+            $localQuery->where(function (Builder $q) use ($variants) {
+                foreach ($variants as $variant) {
+                    $q->orWhereLike('city', '%'.$variant.'%');
+                }
+            });
+        }
+        if (filled($filters['body'] ?? null)) {
+            $localQuery->whereLike('body', '%'.$filters['body'].'%');
+        }
+        if (filled($filters['transmission'] ?? null)) {
+            $localQuery->whereLike('transmission', '%'.$filters['transmission'].'%');
+        }
+        if (filled($filters['fuel'] ?? null)) {
+            $localQuery->whereLike('fuel', '%'.$filters['fuel'].'%');
+        }
+        if (isset($filters['min_price'])) {
+            $localQuery->where('price', '>=', (float) $filters['min_price']);
+        }
+        if (isset($filters['max_price'])) {
+            $localQuery->where('price', '<=', (float) $filters['max_price']);
+        }
+        if (isset($filters['min_year'])) {
+            $localQuery->where('year', '>=', (int) $filters['min_year']);
+        }
+        if (isset($filters['max_year'])) {
+            $localQuery->where('year', '<=', (int) $filters['max_year']);
+        }
+        if (isset($filters['max_km'])) {
+            $localQuery->where('km', '<=', (int) $filters['max_km']);
+        }
+
+        match ($filters['sort'] ?? 'recent') {
+            'price-asc' => $localQuery->orderBy('price'),
+            'price-desc' => $localQuery->orderByDesc('price'),
+            'year-desc' => $localQuery->orderByDesc('year'),
+            'km-asc' => $localQuery->orderBy('km'),
+            default => $localQuery->orderByDesc('published_at')->orderByDesc('created_at'),
+        };
+
+        $localTotal = (clone $localQuery)->count();
+        $localCars = $localQuery->limit(6)->get()->map(fn (Car $car) => $this->formatLocalCar($car))->all();
+
+        $externalResult = $this->externalCache->searchListings($filters, 6, 0);
+        $externalTotal = $externalResult['total'];
+        $externalCars = array_map(fn (array $car) => $this->formatExternalCar($car), $externalResult['results']);
+
+        $cards = $this->interleaveCards($localCars, $externalCars, 6);
+        $catalogUrl = $this->buildCatalogUrl($filters);
+
+        return [
+            'cars' => $cards,
+            'catalogUrl' => $catalogUrl,
+            'modelPayload' => [
+                'local_total' => $localTotal,
+                'external_total' => $externalTotal,
+                'combined_total' => $localTotal + $externalTotal,
+                'catalog_url' => $catalogUrl,
+                'results' => array_map(fn (array $card) => [
+                    'kind' => $card['kind'],
+                    'slug' => $card['slug'],
+                    'title' => $card['title'],
+                    'brand' => $card['brand'],
+                    'model' => $card['model'],
+                    'year' => $card['year'],
+                    'price' => $card['price'],
+                    'km' => $card['km'],
+                    'location' => $card['location'],
+                    'platform' => $card['platformName'],
+                    'url' => $card['url'],
+                ], $cards),
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @return array{modelPayload: array<string, mixed>, cars?: array<int, array<string, mixed>>}
+     */
+    public function getCarDetails(array $args): array
+    {
+        $slug = trim((string) ($args['slug'] ?? ''));
+        $kind = is_string($args['kind'] ?? null) ? $args['kind'] : null;
+
+        if ($slug === '') {
+            return ['modelPayload' => ['found' => false, 'message' => 'Slug no proporcionado.']];
+        }
+
+        if ($kind !== 'external') {
+            $local = Car::query()
+                ->published()
+                ->with(['brand', 'model', 'version', 'status', 'agency'])
+                ->where('slug', $slug)
+                ->when(Str::isUuid($slug), fn (Builder $q) => $q->orWhere('id', $slug))
+                ->first();
+
+            if ($local !== null) {
+                $card = $this->formatLocalCar($local);
+
+                return [
+                    'cars' => [$card],
+                    'modelPayload' => [
+                        'found' => true,
+                        'kind' => 'local',
+                        'title' => $card['title'],
+                        'brand' => $local->brand?->name,
+                        'model' => $local->model?->name,
+                        'version' => $local->version?->name,
+                        'year' => (int) $local->year,
+                        'price' => (float) $local->price,
+                        'km' => $local->km,
+                        'city' => $local->city,
+                        'transmission' => $local->transmission,
+                        'fuel' => $local->fuel,
+                        'body' => $local->body,
+                        'color' => $local->color,
+                        'accepts_trade' => (bool) $local->accepts_trade,
+                        'agency' => $local->agency?->name,
+                        'description' => Str::limit(strip_tags((string) $local->description), 400),
+                        'url' => $card['url'],
+                    ],
+                ];
+            }
+        }
+
+        $external = ExternalListing::query()
+            ->where('slug', $slug)
+            ->orWhere('external_id', $slug)
+            ->first();
+
+        if ($external !== null) {
+            $presented = ExternalListingPresenter::car($external);
+            $cardData = ExternalListingPresenter::card($external);
+            $card = $this->formatExternalCar($cardData, $presented);
+
+            return [
+                'cars' => [$card],
+                'modelPayload' => [
+                    'found' => true,
+                    'kind' => 'external',
+                    'title' => $presented['title'],
+                    'brand' => $presented['brand'],
+                    'model' => $presented['model'],
+                    'version' => $presented['version'],
+                    'year' => $presented['year'],
+                    'price' => $presented['price'],
+                    'km' => $presented['km'],
+                    'location' => $presented['city'],
+                    'platform' => $card['platformName'],
+                    'description' => Str::limit((string) ($presented['description'] ?? ''), 350),
+                    'url' => $card['url'],
+                ],
+            ];
+        }
+
+        return ['modelPayload' => ['found' => false, 'message' => 'No se encontró ese vehículo en el inventario activo.']];
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @return array{modelPayload: array<string, mixed>, financing: array<string, mixed>}
+     */
+    public function simulateFinancing(array $args, ?User $user = null): array
+    {
+        $price = max(50000.0, (float) ($args['price'] ?? 280000));
+        $year = isset($args['year']) && is_numeric($args['year']) ? (int) $args['year'] : ((int) date('Y') - 3);
+        $brand = is_string($args['brand'] ?? null) ? trim($args['brand']) : '';
+        $model = is_string($args['model'] ?? null) ? trim($args['model']) : '';
+        $condition = in_array($args['condition'] ?? null, ['new', 'used'], true) ? (string) $args['condition'] : 'used';
+        $termMonths = max(12, min(72, (int) ($args['term_months'] ?? 48)));
+
+        if (isset($args['down_payment_amount']) && is_numeric($args['down_payment_amount']) && (float) $args['down_payment_amount'] > 0) {
+            $downPayment = min($price * 0.85, max($price * 0.1, (float) $args['down_payment_amount']));
+            $downPaymentPct = (int) round(($downPayment / $price) * 100);
+        } else {
+            $downPaymentPct = max(10, min(80, (int) round((float) ($args['down_payment_pct'] ?? 20))));
+            $downPayment = round(($price * $downPaymentPct) / 100);
+        }
+
+        $hasUserProfile = isset($args['monthly_income']) || isset($args['bureau']) || isset($args['age']);
+        $income = isset($args['monthly_income']) && is_numeric($args['monthly_income']) && (float) $args['monthly_income'] > 0
+            ? (float) $args['monthly_income']
+            : max(35000.0, round($price * 0.12));
+        $debts = isset($args['monthly_debts']) && is_numeric($args['monthly_debts']) ? max(0.0, (float) $args['monthly_debts']) : 0.0;
+        $bureau = in_array($args['bureau'] ?? null, ['excelente', 'bueno', 'regular', 'sin-historial', 'malo'], true)
+            ? (string) $args['bureau']
+            : 'bueno';
+        $employment = in_array($args['employment'] ?? null, ['fijo', 'honorarios', 'negocio', 'eventual'], true)
+            ? (string) $args['employment']
+            : 'fijo';
+        $tenure = isset($args['tenure_years']) && is_numeric($args['tenure_years']) ? max(0.0, (float) $args['tenure_years']) : 3.0;
+        $age = isset($args['age']) && is_numeric($args['age']) ? max(18, min(90, (int) $args['age'])) : 32;
+
+        $input = [
+            'ingreso' => $income,
+            'edad' => $age,
+            'antiguedad' => $tenure,
+            'empleo' => $employment,
+            'historial' => $bureau,
+            'deudas' => $debts,
+            'precio' => $price,
+            'enganche' => $downPayment,
+            'plazo' => $termMonths,
+            'car_year' => $year,
+            'brand' => $brand,
+            'vehicle_condition' => $condition,
+        ];
+
+        $financieras = Financiera::query()
+            ->where('activo', true)
+            ->orderBy('orden')
+            ->get();
+
+        $scoring = $this->scoring->calculate($input);
+        $risk = $this->scoring->riskLevel($scoring['score'], $scoring['dti']);
+        $hasMembership = $user !== null && $this->memberships->isSubscribed($user);
+
+        $allOffers = collect($this->offers->generate($input, $scoring['score'], $financieras, $hasMembership))
+            ->reject(fn (array $offer) => ($offer['tipo'] ?? null) === 'prendaria')
+            ->values();
+
+        $eligibleOffers = $allOffers->filter(fn (array $offer) => (bool) $offer['elegible'])->values();
+        $topOffers = ($eligibleOffers->isNotEmpty() ? $eligibleOffers : $allOffers)->take(4)->map(fn (array $offer) => [
+            'nombre' => $offer['nombre'],
+            'tipo' => $offer['tipo'],
+            'elegible' => (bool) $offer['elegible'],
+            'mensualidad' => round((float) $offer['mensualidad']),
+            'tasa' => (float) $offer['tasa'],
+            'cat' => (float) $offer['cat'],
+            'plazoEfectivo' => (int) $offer['plazo_efectivo'],
+            'probabilidadAprobacion' => (int) $offer['aprobacion'],
+            'motivo' => $offer['motivo'],
+            'politicasUrl' => $offer['politicas_url'] ?? null,
+            'politicasResumen' => filled($offer['politicas_resumen'] ?? null)
+                ? Str::limit((string) $offer['politicas_resumen'], 260, '…')
+                : null,
+        ])->values()->all();
+
+        $financedAmount = max(0, round($price - $downPayment));
+        $serviceFee = round($financedAmount * 0.025);
+        $creditQuery = array_filter([
+            'precio' => (string) round($price),
+            'year' => (string) $year,
+            'brand' => $brand !== '' ? $brand : null,
+            'model' => $model !== '' ? $model : null,
+        ]);
+        $creditUrl = '/credito'.($creditQuery !== [] ? '?'.http_build_query($creditQuery) : '');
+
+        $financing = [
+            'vehicleLabel' => trim(implode(' ', array_filter([$brand, $model, $year]))) ?: 'Vehículo cotizado',
+            'price' => round($price),
+            'downPayment' => round($downPayment),
+            'downPaymentPct' => $downPaymentPct,
+            'financedAmount' => $financedAmount,
+            'termMonths' => $termMonths,
+            'serviceFee' => $serviceFee,
+            'estimatedMonthly' => $topOffers[0]['mensualidad'] ?? round($this->scoring->monthlyPayment($financedAmount, 12.5, $termMonths)),
+            'score' => $scoring['score'],
+            'riskLevel' => $risk,
+            'isEstimate' => ! $hasUserProfile,
+            'eligibleCount' => $eligibleOffers->count(),
+            'totalFinancieras' => $allOffers->count(),
+            'creditUrl' => $creditUrl,
+            'topOffers' => $topOffers,
+        ];
+
+        return [
+            'financing' => $financing,
+            'modelPayload' => $financing,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @return array{modelPayload: array<string, mixed>}
+     */
+    public function listFinancierasPolicies(array $args): array
+    {
+        $query = Financiera::query()->where('activo', true);
+
+        if (filled($args['name'] ?? null)) {
+            $needle = trim((string) $args['name']);
+            $query->where(function (Builder $q) use ($needle) {
+                $q->whereLike('nombre', '%'.$needle.'%')
+                    ->orWhereLike('slug', '%'.Str::slug($needle).'%');
+            });
+        }
+
+        if (filled($args['type'] ?? null)) {
+            $query->where('tipo', (string) $args['type']);
+        }
+
+        if (isset($args['vehicle_age']) && is_numeric($args['vehicle_age'])) {
+            $age = (int) $args['vehicle_age'];
+            $query->where(function (Builder $q) use ($age) {
+                $q->whereNull('max_vehicle_age')->orWhere('max_vehicle_age', '>=', $age);
+            });
+        }
+
+        if (isset($args['max_down_payment_pct']) && is_numeric($args['max_down_payment_pct'])) {
+            $pct = (float) $args['max_down_payment_pct'];
+            $query->where(function (Builder $q) use ($pct) {
+                $q->whereNull('enganche_pct')->orWhere('enganche_pct', '<=', $pct);
+            });
+        }
+
+        $rows = $query->orderByDesc('destacado')->orderBy('orden')->limit(10)->get();
+
+        return [
+            'modelPayload' => [
+                'count' => $rows->count(),
+                'financieras' => $rows->map(fn (Financiera $item) => [
+                    'nombre' => $item->nombre,
+                    'tipo' => $item->tipo,
+                    'tasa_min' => $item->tasa_min,
+                    'tasa_max' => $item->tasa_max,
+                    'cat_min' => $item->cat_min,
+                    'cat_max' => $item->cat_max,
+                    'enganche_pct' => $item->enganche_pct,
+                    'plazo_max' => $item->plazo_max,
+                    'score_min' => $item->score_min,
+                    'max_vehicle_age' => $item->max_vehicle_age,
+                    'vehicle_condition' => $item->vehicle_condition,
+                    'brand_scope' => $item->brand_scope,
+                    'requires_membership' => (bool) $item->requires_membership,
+                    'aplica_para' => $item->aplica_para,
+                    'notas' => $item->notas,
+                    'politicas_url' => $item->politicas_url,
+                    'politicas_resumen' => filled($item->politicas_resumen)
+                        ? Str::limit((string) $item->politicas_resumen, 400, '…')
+                        : null,
+                ])->all(),
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @return array<string, mixed>
+     */
+    private function normalizeSearchFilters(array $args): array
+    {
+        $filters = [];
+
+        if (filled($args['brand'] ?? null)) {
+            $brandInput = trim((string) $args['brand']);
+            $brandSlug = Str::slug($brandInput);
+            $brand = CarBrand::query()
+                ->where('slug', $brandSlug)
+                ->orWhereRaw('lower(name) = ?', [mb_strtolower($brandInput)])
+                ->first(['id', 'slug']);
+
+            $filters['brand'] = $brand?->slug ?? $brandSlug;
+
+            if (filled($args['model'] ?? null) && $brand !== null) {
+                $modelInput = trim((string) $args['model']);
+                $modelRow = CarModel::query()
+                    ->where('brand_id', $brand->getKey())
+                    ->where(function (Builder $q) use ($modelInput) {
+                        $q->where('slug', Str::slug($modelInput))
+                            ->orWhereRaw('lower(name) = ?', [mb_strtolower($modelInput)])
+                            ->orWhereLike('name', '%'.$modelInput.'%');
+                    })
+                    ->first(['id']);
+
+                if ($modelRow !== null) {
+                    $filters['model'] = (string) $modelRow->getKey();
+                } else {
+                    $filters['q'] = trim((($args['q'] ?? '').' '.$modelInput));
+                }
+            }
+        } elseif (filled($args['model'] ?? null)) {
+            $filters['q'] = trim((($args['q'] ?? '').' '.(string) $args['model']));
+        }
+
+        foreach (['q', 'city', 'body', 'transmission', 'fuel', 'sort'] as $key) {
+            if (! isset($filters[$key]) && filled($args[$key] ?? null)) {
+                $filters[$key] = trim((string) $args[$key]);
+            }
+        }
+
+        foreach (['min_price', 'max_price', 'min_year', 'max_year', 'max_km'] as $numKey) {
+            if (isset($args[$numKey]) && is_numeric($args[$numKey]) && (float) $args[$numKey] > 0) {
+                $filters[$numKey] = (string) round((float) $args[$numKey]);
+            }
+        }
+
+        return $filters;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatLocalCar(Car $car): array
+    {
+        $resolved = (new CarResource($car))->resolve();
+
+        return [
+            'kind' => 'local',
+            'id' => (string) $car->getKey(),
+            'slug' => (string) $car->slug,
+            'title' => (string) ($resolved['title'] ?? trim(implode(' ', array_filter([$car->brand?->name, $car->model?->name, $car->year])))),
+            'brand' => $car->brand?->name,
+            'model' => $car->model?->name,
+            'year' => (int) $car->year,
+            'price' => (float) $car->price,
+            'km' => $car->km !== null ? (int) $car->km : null,
+            'location' => $car->city ?: $car->state,
+            'image' => $resolved['image'] ?? null,
+            'platformName' => 'WeCar',
+            'platformColor' => '#FF5A1F',
+            'platformInitials' => 'WC',
+            'url' => route('autos.show', $car->slug),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $car
+     * @param  array<string, mixed>|null  $presented
+     * @return array<string, mixed>
+     */
+    private function formatExternalCar(array $car, ?array $presented = null): array
+    {
+        return [
+            'kind' => 'external',
+            'id' => (string) ($car['id'] ?? ''),
+            'slug' => (string) ($car['slug'] ?? $car['id'] ?? ''),
+            'title' => (string) ($car['title'] ?? 'Vehículo externo'),
+            'brand' => $presented['brand'] ?? null,
+            'model' => $presented['model'] ?? null,
+            'year' => isset($car['year']) && is_numeric($car['year']) ? (int) $car['year'] : null,
+            'price' => isset($car['price']) && is_numeric($car['price']) ? (float) $car['price'] : null,
+            'km' => isset($car['km']) && is_numeric($car['km']) ? (int) $car['km'] : null,
+            'location' => is_string($car['location'] ?? null) ? $car['location'] : null,
+            'image' => is_string($car['imageUrl'] ?? null) ? $car['imageUrl'] : null,
+            'platformName' => (string) ($car['platformName'] ?? 'Otra plataforma'),
+            'platformColor' => (string) ($car['platformColor'] ?? '#0f1729'),
+            'platformInitials' => (string) ($car['platformInitials'] ?? 'EX'),
+            'url' => (string) ($car['url'] ?? route('external.detail', $car['slug'] ?? $car['id'])),
+        ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $locals
+     * @param  array<int, array<string, mixed>>  $externals
+     * @return array<int, array<string, mixed>>
+     */
+    private function interleaveCards(array $locals, array $externals, int $limit): array
+    {
+        $combined = [];
+        $li = 0;
+        $ei = 0;
+
+        while (count($combined) < $limit && ($li < count($locals) || $ei < count($externals))) {
+            if ($li < count($locals)) {
+                $combined[] = $locals[$li++];
+            }
+
+            if (count($combined) < $limit && $ei < count($externals)) {
+                $combined[] = $externals[$ei++];
+            }
+        }
+
+        return $combined;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    private function buildCatalogUrl(array $filters): string
+    {
+        $allowed = ['q', 'brand', 'model', 'city', 'body', 'transmission', 'fuel', 'min_price', 'max_price', 'min_year', 'max_year', 'max_km', 'sort'];
+        $query = [];
+
+        foreach ($allowed as $key) {
+            if (filled($filters[$key] ?? null)) {
+                $query[$key] = (string) $filters[$key];
+            }
+        }
+
+        return '/comprar'.($query !== [] ? '?'.http_build_query($query) : '');
+    }
+}

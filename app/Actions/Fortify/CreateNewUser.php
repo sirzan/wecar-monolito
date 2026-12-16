@@ -5,6 +5,7 @@ namespace App\Actions\Fortify;
 use App\Models\Agency;
 use App\Models\Profile;
 use App\Models\User;
+use App\Services\AdminNotificationService;
 use App\Services\PublicationPlanService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -44,7 +45,9 @@ class CreateNewUser implements CreatesNewUsers
             'terms' => ['accepted'],
         ])->validate();
 
-        return DB::transaction(function () use ($validated) {
+        $createdAgency = null;
+
+        $user = DB::transaction(function () use ($validated, &$createdAgency) {
             $user = User::create([
                 'name' => $validated['name'],
                 'email' => Str::lower($validated['email']),
@@ -81,12 +84,17 @@ class CreateNewUser implements CreatesNewUsers
                 $user->forceFill(['phone' => $validated['agency_phone']])->save();
 
                 session(['current_agency_id' => $agency->getKey()]);
+                $createdAgency = $agency;
             } else {
                 $user->assignRole('seller');
             }
 
             return $user;
         });
+
+        app(AdminNotificationService::class)->notifyUserRegistered($user, 'register', $createdAgency);
+
+        return $user;
     }
 
     private function uniqueAgencySlug(string $name): string

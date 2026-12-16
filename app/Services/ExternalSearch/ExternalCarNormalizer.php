@@ -327,7 +327,7 @@ class ExternalCarNormalizer
         }
 
         $host = strtolower((string) parse_url($url, PHP_URL_HOST));
-        $pathAndQuery = strtolower((string) (parse_url($url, PHP_URL_PATH) ?? '').'?'.(string) (parse_url($url, PHP_URL_QUERY) ?? ''));
+        $path = strtolower((string) (parse_url($url, PHP_URL_PATH) ?? ''));
         $lower = strtolower($url);
 
         if (preg_match('/\.svg(\?|$)/', $lower) || preg_match('/\.gif(\?|$)/', $lower)) {
@@ -340,7 +340,7 @@ class ExternalCarNormalizer
             }
         }
 
-        if (preg_match('/(?:^|[\/_.-])(logo|sprite|icon|favicon|placeholder|spinner|loader|avatar|badge|banner|empty-state|og-default)(?:$|[\/_.-])/i', $pathAndQuery)) {
+        if (preg_match('/(?:^|[\/_.-])(logo|sprite|icon|favicon|placeholder|spinner|loader|avatar|badge|banner|empty-state|og-default)(?:$|[\/_.-])/i', $path)) {
             return false;
         }
 
@@ -513,8 +513,10 @@ class ExternalCarNormalizer
                 }
 
                 $sourceUrl = (string) ($car['sourceUrl'] ?? '');
+                $platformId = (string) ($car['platformId'] ?? '');
 
-                if ($sourceUrl !== '' && $this->isSafeExternalUrl($sourceUrl)) {
+                // Facebook redirige peticiones de servidor sin sesión a /login; los anuncios de Apify ya vienen recién scrapeados activos.
+                if ($platformId !== 'facebook' && $sourceUrl !== '' && $this->isSafeExternalUrl($sourceUrl)) {
                     $requests[] = $pool->as('link_'.$index)
                         ->connectTimeout(2)
                         ->timeout(3)
@@ -544,7 +546,9 @@ class ExternalCarNormalizer
                 $car['imageUrl'] = $fallbackPhoto;
             }
 
-            if (! $this->checkSourceResponse($imageResponses['link_'.$index] ?? null, (string) ($car['sourceUrl'] ?? ''), (string) ($car['platformId'] ?? ''))) {
+            $platformId = (string) ($car['platformId'] ?? '');
+
+            if ($platformId !== 'facebook' && ! $this->checkSourceResponse($imageResponses['link_'.$index] ?? null, (string) ($car['sourceUrl'] ?? ''), $platformId)) {
                 continue;
             }
 
@@ -1614,7 +1618,11 @@ class ExternalCarNormalizer
         $effectiveUri = (string) ($response->effectiveUri() ?? '');
 
         if ($effectiveUri !== '' && $this->urlSignature($effectiveUri) !== $this->urlSignature($sourceUrl)) {
-            if (! $this->isDetailUrl($effectiveUri, $platformId)) {
+            $effectivePath = strtolower((string) (parse_url($effectiveUri, PHP_URL_PATH) ?? ''));
+            $isFacebookLoginWall = $platformId === 'facebook'
+                && (str_starts_with($effectivePath, '/login') || str_starts_with($effectivePath, '/checkpoint'));
+
+            if (! $isFacebookLoginWall && ! $this->isDetailUrl($effectiveUri, $platformId)) {
                 return false;
             }
         }

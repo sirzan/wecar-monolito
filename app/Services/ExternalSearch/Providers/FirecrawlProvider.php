@@ -19,11 +19,7 @@ class FirecrawlProvider
 
     private const DETAIL_HYDRATE_THRESHOLD = 15;
 
-<<<<<<< HEAD
-    private const DETAIL_HYDRATE_THRESHOLD = 40;
-=======
     private const MAX_DETAIL_SCRAPES = 6;
->>>>>>> c98a91899c030076714e5c12c7f6d13d1cab8374
 
     private const TIME_BUDGET_SECONDS = 26.0;
 
@@ -296,13 +292,8 @@ class FirecrawlProvider
         $platformId = (string) ($platform['id'] ?? '');
 
         return [
-<<<<<<< HEAD
-            'query' => $this->buildSearchQuery($query, $platformId),
-            'limit' => $light ? 5 : 10,
-=======
             'query' => $this->buildSearchQuery($query, $platformId, $specs),
             'limit' => $light ? 4 : 6,
->>>>>>> c98a91899c030076714e5c12c7f6d13d1cab8374
             'country' => 'MX',
             'location' => 'Mexico',
             'ignoreInvalidURLs' => true,

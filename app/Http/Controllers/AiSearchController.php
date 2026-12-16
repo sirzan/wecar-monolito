@@ -4,29 +4,72 @@ namespace App\Http\Controllers;
 
 use App\Models\Car;
 use App\Models\CarBrand;
+use App\Models\CarModel;
+use App\Models\CarVersion;
+use App\Models\ExternalListing;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 class AiSearchController extends Controller
 {
+    /** @var array<string, string> */
+    private const BRAND_ALIASES = [
+        'mercedes benz' => 'mercedes-benz',
+        'mercedes' => 'mercedes-benz',
+        'benz' => 'mercedes-benz',
+        'mb' => 'mercedes-benz',
+        'vw' => 'volkswagen',
+        'chevy' => 'chevrolet',
+    ];
+
+    /** @var array<string, string> */
+    private const KNOWN_CITIES = [
+        'ciudad de mexico' => 'Ciudad de México',
+        'cdmx' => 'CDMX',
+        'monterrey' => 'Monterrey',
+        'guadalajara' => 'Guadalajara',
+        'queretaro' => 'Querétaro',
+        'puebla' => 'Puebla',
+        'tijuana' => 'Tijuana',
+        'leon' => 'León',
+        'merida' => 'Mérida',
+        'cancun' => 'Cancún',
+        'toluca' => 'Toluca',
+        'chihuahua' => 'Chihuahua',
+        'aguascalientes' => 'Aguascalientes',
+        'saltillo' => 'Saltillo',
+        'san luis potosi' => 'San Luis Potosí',
+        'hermosillo' => 'Hermosillo',
+        'veracruz' => 'Veracruz',
+        'morelia' => 'Morelia',
+        'culiacan' => 'Culiacán',
+        'zapopan' => 'Zapopan',
+        'naucalpan' => 'Naucalpan',
+        'tlalpan' => 'Tlalpan',
+        'estado de mexico' => 'Estado de México',
+        'edomex' => 'Estado de México',
+    ];
+
     public function __invoke(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'q' => ['required', 'string', 'min:2', 'max:200'],
         ]);
 
-        $query = $validated['q'];
+        $query = trim($validated['q']);
+        $parsedLocal = $this->parseNaturalLanguage($query);
         $apiKey = config('services.openai.key');
 
         if (! $apiKey) {
             return response()->json([
                 'source' => 'fallback',
-                'filters' => ['q' => $query],
+                'filters' => $parsedLocal,
             ]);
         }
+
+        $catalog = $this->catalogContext();
 
         try {
             $response = Http::withToken($apiKey)
@@ -38,11 +81,11 @@ class AiSearchController extends Controller
                     'messages' => [
                         [
                             'role' => 'system',
-                            'content' => 'Eres un asistente de búsqueda de autos en México. Devuelve SOLO un objeto JSON con los filtros aplicables. Claves permitidas: q, brand, body, transmission, fuel, min_price, max_price, min_year, max_year. brand debe ser el slug de una marca del catálogo. No inventes valores.',
+                            'content' => 'Eres un asistente de búsqueda de autos en México. Devuelve SOLO un objeto JSON con los filtros aplicables. Claves permitidas: q, brand, model, version, city, body, transmission, fuel, min_price, max_price, min_year, max_year. brand debe ser el slug de una marca del catálogo y model el nombre del modelo si se mencionó. Conserva la intención completa del usuario (por ejemplo "Mercedes Benz Clase C" es Mercedes-Benz / Clase C). Deja q vacío si el resto de filtros ya cubren la consulta. No inventes valores.',
                         ],
                         [
                             'role' => 'user',
-                            'content' => 'Catálogo disponible: '.json_encode($this->catalogContext(), JSON_UNESCAPED_UNICODE)."\n\nBúsqueda del usuario: ".$query,
+                            'content' => 'Catálogo disponible: '.json_encode($catalog, JSON_UNESCAPED_UNICODE)."\n\nBúsqueda del usuario: ".$query,
                         ],
                     ],
                 ]);
@@ -56,10 +99,6 @@ class AiSearchController extends Controller
                 throw new \RuntimeException('Respuesta inválida de IA.');
             }
 
-            // Los datos deterministas del catálogo tienen prioridad sobre la IA.
-            $filters = array_filter($filters, fn ($value) => $value !== null && $value !== '');
-            $filters = array_merge($filters, array_filter($deterministic, fn ($value) => $value !== null && $value !== ''));
-
             return response()->json([
                 'source' => 'ai',
                 'filters' => $this->sanitize($filters, $parsedLocal, $query),
@@ -69,160 +108,9 @@ class AiSearchController extends Controller
 
             return response()->json([
                 'source' => 'fallback',
-                'filters' => ['q' => $query],
+                'filters' => $parsedLocal,
             ]);
         }
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function deterministic(string $query): array
-    {
-        $normalized = $this->normalize($query);
-        $filters = [];
-        $working = ' '.$normalized.' ';
-
-        if (preg_match('/\b(19[89]\d|20\d{2})\b/', $normalized, $yearMatch)) {
-            $filters['min_year'] = (int) $yearMatch[1];
-            $filters['max_year'] = (int) $yearMatch[1];
-            $working = ' '.trim(str_replace($yearMatch[1], ' ', $working)).' ';
-        }
-
-        $brand = $this->matchBrand($working);
-
-        if ($brand) {
-            $filters['brand'] = $brand->slug;
-            foreach ($this->brandAliases($brand) as $alias) {
-                $working = str_replace(' '.$alias.' ', ' ', $working);
-            }
-        }
-
-        $modelQuery = $brand
-            ? CarModel::query()->where('brand_id', $brand->getKey())
-            : CarModel::query();
-        $model = $this->matchModel($working, $modelQuery->get(['id', 'name', 'brand_id']));
-
-        if ($model) {
-            $filters['model'] = $model->getKey();
-            $working = str_replace(' '.$this->normalize($model->name).' ', ' ', $working);
-        }
-
-        if ($model && isset($filters['min_year']) && $filters['min_year'] === $filters['max_year']) {
-            $versions = CarVersion::query()
-                ->where('model_id', $model->getKey())
-                ->where('year', $filters['min_year'])
-                ->get(['id', 'name']);
-
-            $version = $this->matchVersion($working, $versions);
-
-            if ($version) {
-                $filters['version'] = $version->getKey();
-                $working = str_replace(' '.$this->normalize($version->name).' ', ' ', $working);
-            }
-        }
-
-        $remaining = collect(preg_split('/\s+/', trim($working)) ?: [])
-            ->map(fn (string $word) => trim($word))
-            ->filter(fn (string $word) => $word !== '' && ! in_array($word, self::STOPWORDS, true) && ! is_numeric($word))
-            ->implode(' ');
-
-        if ($remaining !== '') {
-            $filters['q'] = $remaining;
-        }
-
-        return $filters;
-    }
-
-    private function matchBrand(string $working): ?CarBrand
-    {
-        $brands = CarBrand::query()->get(['id', 'name', 'slug'])
-            ->sortByDesc(fn (CarBrand $brand) => mb_strlen($this->normalize($brand->name)));
-
-        foreach ($brands as $brand) {
-            foreach ($this->brandAliases($brand) as $alias) {
-                if ($alias !== '' && str_contains($working, ' '.$alias.' ')) {
-                    return $brand;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private function brandAliases(CarBrand $brand): array
-    {
-        $aliases = [
-            $this->normalize($brand->name),
-            $this->normalize($brand->slug),
-        ];
-
-        $slug = Str::slug($brand->slug);
-        $extra = match ($slug) {
-            'mercedes-benz' => ['mercedes benz', 'mercedes', 'benz'],
-            'volkswagen' => ['volkswagen', 'vw'],
-            'chevrolet' => ['chevrolet', 'chevy'],
-            'bmw' => ['bmw'],
-            default => [],
-        };
-
-        return array_values(array_unique(array_filter([...$aliases, ...$extra])));
-    }
-
-    /**
-     * @param  Collection<int, CarModel>  $models
-     */
-    private function matchModel(string $working, $models): ?CarModel
-    {
-        $sorted = $models->sortByDesc(fn (CarModel $model) => mb_strlen($this->normalize($model->name)));
-
-        foreach ($sorted as $model) {
-            $name = $this->normalize($model->name);
-
-            if ($name !== '' && (str_contains($working, ' '.$name.' ') || str_contains($working, ' '.str_replace('clase ', '', $name).' '))) {
-                return $model;
-            }
-
-            // «Clase C» también suele escribirse como «C» tras la marca.
-            if (str_starts_with($name, 'clase ')) {
-                $short = trim(substr($name, 6));
-
-                if ($short !== '' && str_contains($working, ' '.$short.' ')) {
-                    return $model;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * @param  Collection<int, CarVersion>  $versions
-     */
-    private function matchVersion(string $working, $versions): ?CarVersion
-    {
-        $sorted = $versions->sortByDesc(fn (CarVersion $version) => mb_strlen($this->normalize($version->name)));
-
-        foreach ($sorted as $version) {
-            $name = $this->normalize($version->name);
-
-            if ($name !== '' && str_contains($working, ' '.$name.' ')) {
-                return $version;
-            }
-        }
-
-        return null;
-    }
-
-    private function normalize(string $value): string
-    {
-        $value = Str::ascii(mb_strtolower($value));
-        $value = preg_replace('/[^a-z0-9]+/', ' ', $value) ?? $value;
-
-        return trim($value);
     }
 
     /**
@@ -245,6 +133,7 @@ class AiSearchController extends Controller
 
         return [
             'brands' => CarBrand::query()->orderBy('name')->pluck('slug')->values(),
+            'cities' => $carCities->merge($extCities)->filter()->unique()->take(30)->values(),
             'bodies' => Car::query()->published()->whereNotNull('body')->distinct()->pluck('body')->values(),
             'transmissions' => Car::query()->published()->whereNotNull('transmission')->distinct()->pluck('transmission')->values(),
             'fuels' => Car::query()->published()->whereNotNull('fuel')->distinct()->pluck('fuel')->values(),
@@ -309,7 +198,7 @@ class AiSearchController extends Controller
             }
         }
 
-        // 3. Marca y modelo del catálogo
+        // 3. Marca, modelo y versión del catálogo
         $brands = CarBrand::query()->orderByRaw('LENGTH(name) DESC')->get(['id', 'name', 'slug']);
         $matchedBrand = null;
 
@@ -336,6 +225,8 @@ class AiSearchController extends Controller
             }
         }
 
+        $matchedModel = null;
+
         if ($matchedBrand !== null) {
             $filters['brand'] = (string) $matchedBrand->slug;
 
@@ -348,8 +239,39 @@ class AiSearchController extends Controller
                 $modelNeedle = Str::lower(Str::ascii($model->name));
 
                 if ($modelNeedle !== '' && preg_match('/\b'.preg_quote($modelNeedle, '/').'\b/', $working) === 1) {
+                    $matchedModel = $model;
                     $filters['model'] = (string) $model->getKey();
                     $working = preg_replace('/\b'.preg_quote($modelNeedle, '/').'\b/', ' ', $working) ?? $working;
+                    break;
+                }
+
+                // «Clase C» también suele escribirse como «C» tras la marca.
+                if (str_starts_with($modelNeedle, 'clase ')) {
+                    $short = trim(substr($modelNeedle, 6));
+
+                    if ($short !== '' && preg_match('/\b'.preg_quote($short, '/').'\b/', $working) === 1) {
+                        $matchedModel = $model;
+                        $filters['model'] = (string) $model->getKey();
+                        $working = preg_replace('/\b'.preg_quote($short, '/').'\b/', ' ', $working) ?? $working;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if ($matchedModel !== null && isset($filters['min_year'], $filters['max_year']) && $filters['min_year'] === $filters['max_year']) {
+            $versions = CarVersion::query()
+                ->where('model_id', $matchedModel->getKey())
+                ->where('year', (int) $filters['min_year'])
+                ->orderByRaw('LENGTH(name) DESC')
+                ->get(['id', 'name']);
+
+            foreach ($versions as $version) {
+                $versionNeedle = Str::lower(Str::ascii($version->name));
+
+                if ($versionNeedle !== '' && preg_match('/\b'.preg_quote($versionNeedle, '/').'\b/', $working) === 1) {
+                    $filters['version'] = (string) $version->getKey();
+                    $working = preg_replace('/\b'.preg_quote($versionNeedle, '/').'\b/', ' ', $working) ?? $working;
                     break;
                 }
             }
@@ -415,9 +337,19 @@ class AiSearchController extends Controller
             static fn (string $token): bool => strlen($token) >= 2 && ! in_array($token, $stopwords, true),
         ));
 
+        $hasPrimaryFilter = isset($filters['brand'])
+            || isset($filters['model'])
+            || isset($filters['version'])
+            || isset($filters['city'])
+            || isset($filters['body'])
+            || isset($filters['min_year'])
+            || isset($filters['max_year'])
+            || isset($filters['min_price'])
+            || isset($filters['max_price']);
+
         if ($leftover !== []) {
             $filters['q'] = implode(' ', $leftover);
-        } elseif ($filters === []) {
+        } elseif (! $hasPrimaryFilter) {
             $filters['q'] = trim($query);
         }
 
@@ -448,10 +380,10 @@ class AiSearchController extends Controller
      */
     private function sanitize(array $filters, array $fallback, string $query): array
     {
-        $allowed = ['q', 'brand', 'body', 'transmission', 'fuel', 'min_price', 'max_price', 'min_year', 'max_year'];
+        $allowed = ['q', 'brand', 'model', 'version', 'city', 'body', 'transmission', 'fuel', 'min_price', 'max_price', 'min_year', 'max_year'];
         $clean = [];
 
-        foreach (self::ALLOWED as $key) {
+        foreach ($allowed as $key) {
             if (! isset($filters[$key]) || $filters[$key] === '' || $filters[$key] === null) {
                 continue;
             }
@@ -459,7 +391,29 @@ class AiSearchController extends Controller
             $clean[$key] = is_scalar($filters[$key]) ? trim((string) $filters[$key]) : null;
         }
 
-        if (! isset($clean['q'])) {
+        // Si IA devolvió el nombre del modelo en vez de UUID, intentamos mapearlo al ID real del catálogo.
+        if (isset($clean['model']) && ! Str::isUuid((string) $clean['model'])) {
+            $brandSlug = (string) ($clean['brand'] ?? $fallback['brand'] ?? '');
+            $brandId = $brandSlug !== '' ? CarBrand::query()->where('slug', $brandSlug)->value('id') : null;
+            $modelRow = CarModel::query()
+                ->when($brandId, fn ($q) => $q->where('brand_id', $brandId))
+                ->whereLike('name', '%'.$clean['model'].'%')
+                ->first(['id']);
+
+            if ($modelRow !== null) {
+                $clean['model'] = (string) $modelRow->getKey();
+            } else {
+                unset($clean['model']);
+            }
+        }
+
+        foreach (['brand', 'model', 'version', 'city', 'min_price', 'max_price', 'min_year', 'max_year'] as $key) {
+            if (! isset($clean[$key]) && isset($fallback[$key])) {
+                $clean[$key] = $fallback[$key];
+            }
+        }
+
+        if ($clean === []) {
             $clean['q'] = $query;
         }
 

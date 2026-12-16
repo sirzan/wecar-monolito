@@ -112,6 +112,8 @@ class CreditOfferService
                 'aplica_para' => $financiera->aplica_para,
                 'contacto' => $financiera->contacto,
                 'notas' => $financiera->notas,
+                'politicas_url' => $financiera->politicas_url,
+                'politicas_resumen' => $financiera->politicas_resumen,
                 'tasa' => $rate,
                 'cat' => $cat,
                 'mensualidad' => $monthly,

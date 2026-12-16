@@ -62,7 +62,7 @@ return [
         'facebook_enabled' => (bool) env('APIFY_FACEBOOK_ENABLED', false),
         'facebook_location' => env('APIFY_FB_LOCATION', 'mexicocity'),
         'facebook_results_limit' => (int) env('APIFY_FB_RESULTS_LIMIT', 15),
-        'facebook_timeout' => (int) env('APIFY_FB_TIMEOUT_SECONDS', 25),
+        'facebook_timeout' => (int) env('APIFY_FB_TIMEOUT_SECONDS', 45),
         'facebook_search_url' => env('APIFY_FB_SEARCH_URL'),
         'facebook_include_details' => (bool) env('APIFY_FB_INCLUDE_DETAILS', false),
     ],

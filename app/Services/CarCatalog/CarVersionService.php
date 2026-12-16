@@ -17,26 +17,43 @@ class CarVersionService
     /**
      * @return array<int, array{id: string, name: string}>
      */
-    public function versionsFor(CarModel $model, int $year): array
+    public function versionsFor(CarModel $model, int $year, bool $refresh = false): array
     {
         $cacheKey = $this->cacheKey($model->getKey(), $year);
-        $cached = Cache::get($cacheKey);
 
-        if (is_array($cached)) {
-            return $cached;
-        }
+        if (! $refresh) {
+            $cached = Cache::get($cacheKey);
 
-        $local = $this->localVersions($model, $year);
+            if (is_array($cached)) {
+                return $cached;
+            }
 
-        if ($local !== []) {
-            Cache::put($cacheKey, $local, now()->addHours(self::SUCCESS_TTL_HOURS));
+            $local = $this->localVersions($model, $year);
 
-            return $local;
+            if ($local !== []) {
+                Cache::put($cacheKey, $local, now()->addHours(self::SUCCESS_TTL_HOURS));
+
+                return $local;
+            }
         }
 
         $names = $this->fetchFromFirecrawl($model, $year);
 
         if ($names === []) {
+            $localFallback = $this->localVersions($model, $year);
+
+            if ($localFallback !== []) {
+                Cache::put($cacheKey, $localFallback, now()->addHours(self::SUCCESS_TTL_HOURS));
+
+                return $localFallback;
+            }
+
+            $modelFallback = $this->localModelVersions($model);
+
+            if ($modelFallback !== []) {
+                return $modelFallback;
+            }
+
             Cache::put($cacheKey, [], now()->addMinutes(self::ERROR_TTL_MINUTES));
 
             return [];
@@ -202,10 +219,10 @@ class CarVersionService
 
         try {
             $response = Http::withToken($apiKey)
-                ->timeout(12)
+                ->timeout(20)
                 ->post('https://api.firecrawl.dev/v2/search', [
                     'query' => $query,
-                    'limit' => 3,
+                    'limit' => 4,
                     'scrapeOptions' => [
                         'onlyMainContent' => true,
                         'formats' => [[

@@ -129,6 +129,47 @@ it('returns fast local versions without calling firecrawl even when year has no 
     Http::assertNothingSent();
 });
 
+it('resolves slugged brand and model names and fetches versions from firecrawl including refresh retries', function () {
+    Cache::flush();
+    config()->set('services.firecrawl.key', 'test-key');
+
+    $model = versionModel();
+    $attempt = 0;
+
+    Http::fake(function () use (&$attempt) {
+        $attempt++;
+
+        if ($attempt === 1) {
+            return Http::response(['data' => ['web' => []]]);
+        }
+
+        return Http::response([
+            'data' => [
+                'web' => [[
+                    'json' => [
+                        'versiones' => ['Base', 'LE', 'XLE'],
+                    ],
+                ]],
+            ],
+        ]);
+    });
+
+    // Primer intento sin resultados (se cachea vacío por 5 min)
+    $this->getJson('/api/car-versions?brand=toyota&model=corolla-le-cvt&year=2025')
+        ->assertOk()
+        ->assertJsonCount(0, 'versions');
+
+    // Reintentar con refresh=1 salta el caché vacío y trae las versiones de Firecrawl
+    $this->getJson('/api/car-versions?brand=toyota&model=corolla-le-cvt&year=2025&refresh=1')
+        ->assertOk()
+        ->assertJsonCount(3, 'versions')
+        ->assertJsonPath('versions.0.name', 'Base')
+        ->assertJsonPath('versions.1.name', 'LE')
+        ->assertJsonPath('versions.2.name', 'XLE');
+
+    expect(CarVersion::query()->where('model_id', $model->getKey())->where('year', '2025')->count())->toBe(3);
+});
+
 it('requires a valid version to publish a car', function () {
     $this->seed();
 

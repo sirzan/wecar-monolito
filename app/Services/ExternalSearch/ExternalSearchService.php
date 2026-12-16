@@ -202,9 +202,6 @@ class ExternalSearchService
             }
         }
 
-<<<<<<< HEAD
-        $candidates = $this->normalizer->balanceByPlatform($this->dedupeBySourceUrl(array_values($this->normalizer->withIds($cars))), 42);
-=======
         // Si ya había resultados válidos en caché parcial y la búsqueda en vivo devolvió menos, los combinamos antes de verificar.
         if (count($cars) < $targetResults && $cachedFallback !== []) {
             foreach ($cachedFallback as $cachedCar) {
@@ -216,34 +213,20 @@ class ExternalSearchService
 
         $verifyLimit = min(22, $targetResults + 7);
         $candidates = $this->normalizer->balanceByPlatform(
-            array_values($this->normalizer->withIds($cars)),
+            $this->dedupeBySourceUrl(array_values($this->normalizer->withIds($cars))),
             $verifyLimit,
             $specs,
         );
 
->>>>>>> c98a91899c030076714e5c12c7f6d13d1cab8374
         $verified = (bool) config('external_search.verify_live_cars', true)
             ? $this->normalizer->verifyLiveCars($candidates)
             : $candidates;
 
         $cars = $this->normalizer->balanceByPlatform(
-            array_values($this->normalizer->withIds($verified)),
+            $this->dedupeBySourceUrl(array_values($this->normalizer->withIds($verified))),
             $targetResults,
             $specs,
         );
-
-<<<<<<< HEAD
-                    return $sourceUrl !== ''
-                        && $imageUrl !== ''
-                        && $this->normalizer->isDetailUrl($sourceUrl, $platformId)
-                        && $this->normalizer->isValidImage($imageUrl, $platformId);
-                },
-            ));
-        }
-
-        $cars = $this->normalizer->balanceByPlatform($this->dedupeBySourceUrl(array_values($this->normalizer->withIds($verified))), 30);
-=======
->>>>>>> c98a91899c030076714e5c12c7f6d13d1cab8374
         $payload = [
             'results' => $cars,
             'platformsSearched' => collect($activePlatforms)->pluck('name')->values()->all(),
@@ -288,10 +271,10 @@ class ExternalSearchService
      * @param  array<string, mixed>  $filters
      * @return array{results: array<int, array<string, mixed>>, total: int}
      */
-    public function searchStored(?User $user, array $filters = [], int $limit = 24): array
+    public function searchStored(?User $user, array $filters = [], int $limit = 24, int $offset = 0): array
     {
         $unlimited = $this->hasUnlimitedAccess($user);
-        $stored = $this->cache->searchListings($filters, $limit);
+        $stored = $this->cache->searchListings($filters, $limit, $offset);
 
         return [
             'results' => $this->normalizer->toClient($stored['results'], $unlimited),

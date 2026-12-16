@@ -49,7 +49,7 @@ const {
     error: versionsError,
     load: fetchVersions,
     scheduleLoad: scheduleVersionsLoad,
-} = useCarVersions({ fast: true, debounceMs: 150 });
+} = useCarVersions({ fast: false, debounceMs: 250 });
 
 const models = computed(() => props.brands.find((item) => item.name === brand.value)?.models ?? []);
 const selectedBrandId = computed(() => props.brands.find((item) => item.name === brand.value)?.id ?? '');

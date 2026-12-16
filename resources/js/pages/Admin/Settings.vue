@@ -1,7 +1,21 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
-import { router } from '@inertiajs/vue3';
-import { CalendarDays, CreditCard, FileText, Info, Mail, PanelBottom, ShieldCheck } from '@lucide/vue';
+import { computed, reactive, ref } from 'vue';
+import { router, usePage } from '@inertiajs/vue3';
+import {
+    AlertTriangle,
+    Bell,
+    CalendarDays,
+    Car,
+    CreditCard,
+    FileText,
+    Info,
+    Mail,
+    PanelBottom,
+    Receipt,
+    Send,
+    ShieldCheck,
+    UserPlus,
+} from '@lucide/vue';
 import AdminLayout from '@/layouts/AdminLayout.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
@@ -18,13 +32,24 @@ interface PaymentGatewayStatus {
     hint: string;
 }
 
+interface MailStatus {
+    mailer: string;
+    from_address: string;
+    from_name: string;
+}
+
 const props = defineProps<{
     settings: Record<string, Record<string, unknown>>;
     paymentStatus?: Record<string, PaymentGatewayStatus>;
+    mailStatus?: MailStatus;
 }>();
+
+const page = usePage<{ errors?: Record<string, string> }>();
+const pageErrors = computed(() => page.props.errors ?? {});
 
 const tabs = [
     { key: 'payments', label: 'Pagos', icon: CreditCard },
+    { key: 'notifications', label: 'Notificaciones', icon: Bell },
     { key: 'contact_info', label: 'Contacto', icon: Mail },
     { key: 'about_page', label: 'Nosotros', icon: Info },
     { key: 'footer_config', label: 'Footer', icon: PanelBottom },
@@ -58,6 +83,116 @@ const productToggles = [
     { settingKey: 'tokens_enabled' as const, label: 'Paquetes de tokens' },
     { settingKey: 'membership_enabled' as const, label: 'Membresía de búsqueda' },
 ];
+
+const formatEmailList = (value: unknown): string => {
+    if (Array.isArray(value)) {
+        return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).join('\n');
+    }
+
+    return typeof value === 'string' ? value : '';
+};
+
+const parseEmailList = (text: string): string[] =>
+    text
+        .split(/[\s,;]+/)
+        .map((item) => item.trim().toLowerCase())
+        .filter((item) => item.length > 0);
+
+const notificationsSource = (props.settings.notifications ?? {}) as Record<string, unknown>;
+
+const notifications = reactive({
+    recipients_text: formatEmailList(notificationsSource.recipients),
+    notify_user_registered: Boolean(notificationsSource.notify_user_registered),
+    user_registered_emails_text: formatEmailList(notificationsSource.user_registered_emails),
+    notify_car_created: Boolean(notificationsSource.notify_car_created),
+    car_created_emails_text: formatEmailList(notificationsSource.car_created_emails),
+    notify_plan_purchased: Boolean(notificationsSource.notify_plan_purchased),
+    plan_purchased_emails_text: formatEmailList(notificationsSource.plan_purchased_emails),
+});
+
+const notificationEvents = [
+    {
+        enabledKey: 'notify_user_registered' as const,
+        emailsKey: 'user_registered_emails_text' as const,
+        errorKey: 'value.user_registered_emails',
+        title: 'Nuevo usuario registrado',
+        description: 'Envía aviso cuando una persona o agencia crea una cuenta nueva (formulario o Google).',
+        icon: UserPlus,
+    },
+    {
+        enabledKey: 'notify_car_created' as const,
+        emailsKey: 'car_created_emails_text' as const,
+        errorKey: 'value.car_created_emails',
+        title: 'Nuevo auto creado',
+        description: 'Envía aviso cada vez que se publica o registra un nuevo vehículo en la plataforma.',
+        icon: Car,
+    },
+    {
+        enabledKey: 'notify_plan_purchased' as const,
+        emailsKey: 'plan_purchased_emails_text' as const,
+        errorKey: 'value.plan_purchased_emails',
+        title: 'Plan adquirido',
+        description: 'Envía aviso al confirmarse un pago (Stripe, Mercado Pago, PayPal o SPEI) o activarse un plan gratuito de publicación, agencia, membresía o tokens.',
+        icon: Receipt,
+    },
+];
+
+const missingNotificationRecipients = computed(() => {
+    const general = parseEmailList(notifications.recipients_text);
+
+    return notificationEvents.some((event) => {
+        if (!notifications[event.enabledKey]) {
+            return false;
+        }
+
+        const specific = parseEmailList(notifications[event.emailsKey]);
+
+        return general.length === 0 && specific.length === 0;
+    });
+});
+
+const savingNotifications = ref(false);
+const sendingTestEmail = ref(false);
+const testEmailAddress = ref('');
+
+const saveNotifications = () => {
+    savingNotifications.value = true;
+    router.patch(
+        '/admin/configuracion',
+        {
+            key: 'notifications',
+            value: {
+                recipients: parseEmailList(notifications.recipients_text),
+                notify_user_registered: notifications.notify_user_registered,
+                user_registered_emails: parseEmailList(notifications.user_registered_emails_text),
+                notify_car_created: notifications.notify_car_created,
+                car_created_emails: parseEmailList(notifications.car_created_emails_text),
+                notify_plan_purchased: notifications.notify_plan_purchased,
+                plan_purchased_emails: parseEmailList(notifications.plan_purchased_emails_text),
+            },
+        },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                savingNotifications.value = false;
+            },
+        },
+    );
+};
+
+const sendTestNotification = () => {
+    sendingTestEmail.value = true;
+    router.post(
+        '/admin/configuracion/notificaciones/prueba',
+        { email: testEmailAddress.value.trim() || null },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                sendingTestEmail.value = false;
+            },
+        },
+    );
+};
 
 const contact = reactive({
     email: String(props.settings.contact_info?.email ?? ''),
@@ -233,6 +368,121 @@ const save = (key: string, value: Record<string, any>) => {
                     <div class="sm:col-span-2"><Label>Beneficiario SPEI</Label><Input v-model="payments.spei_beneficiary" class="mt-1.5" /></div>
                 </div>
                 <Button class="mt-5" @click="save('payments', { ...payments })">Guardar pagos</Button>
+            </template>
+
+            <template v-else-if="active === 'notifications'">
+                <div class="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                        <h2 class="font-semibold">Correos de notificación administrativa</h2>
+                        <p class="mt-1 text-sm text-muted-foreground">
+                            Define a qué correos del equipo llegarán los avisos automáticos cuando ocurran eventos clave en WeCar.
+                        </p>
+                    </div>
+                    <div
+                        v-if="mailStatus"
+                        class="rounded-xl border border-border bg-background px-3.5 py-2 text-xs text-muted-foreground"
+                    >
+                        Remitente: <span class="font-semibold text-foreground">{{ mailStatus.from_address || 'Sin configurar' }}</span>
+                        · Driver: <span class="font-semibold text-foreground">{{ mailStatus.mailer }}</span>
+                    </div>
+                </div>
+
+                <div
+                    v-if="missingNotificationRecipients"
+                    class="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-800"
+                >
+                    <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
+                    <p>
+                        Tienes eventos activados pero sin ningún correo destinatario configurado. Agrega al menos un correo general o un correo específico en el evento para recibir avisos.
+                    </p>
+                </div>
+
+                <div class="mt-5">
+                    <Label>Correos destinatarios generales</Label>
+                    <textarea
+                        v-model="notifications.recipients_text"
+                        rows="3"
+                        placeholder="admin@wecar.mx&#10;operaciones@wecar.mx"
+                        class="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+                    />
+                    <p class="mt-1 text-xs text-muted-foreground">
+                        Puedes escribir uno o varios correos separados por coma o salto de línea. Se usarán en todos los eventos activos que no tengan correos específicos.
+                    </p>
+                    <p v-if="pageErrors['value.recipients']" class="mt-1 text-xs font-medium text-destructive">
+                        {{ pageErrors['value.recipients'] }}
+                    </p>
+                </div>
+
+                <div class="mt-6 space-y-4">
+                    <h3 class="text-sm font-semibold">Eventos que envían notificación</h3>
+
+                    <div
+                        v-for="event in notificationEvents"
+                        :key="event.enabledKey"
+                        class="rounded-xl border border-border bg-background/60 p-4"
+                    >
+                        <div class="flex items-start justify-between gap-4">
+                            <div class="flex items-start gap-3">
+                                <div class="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                                    <component :is="event.icon" class="h-4 w-4" />
+                                </div>
+                                <div>
+                                    <p class="text-sm font-semibold">{{ event.title }}</p>
+                                    <p class="mt-0.5 text-xs text-muted-foreground">{{ event.description }}</p>
+                                </div>
+                            </div>
+                            <label class="inline-flex shrink-0 cursor-pointer items-center gap-2 text-xs font-semibold">
+                                <span :class="notifications[event.enabledKey] ? 'text-emerald-600' : 'text-muted-foreground'">
+                                    {{ notifications[event.enabledKey] ? 'Activo' : 'Inactivo' }}
+                                </span>
+                                <input v-model="notifications[event.enabledKey]" type="checkbox" class="h-5 w-5" />
+                            </label>
+                        </div>
+
+                        <div v-if="notifications[event.enabledKey]" class="mt-3 border-t border-border/70 pt-3">
+                            <Label class="text-xs">Correos específicos (opcional)</Label>
+                            <Input
+                                v-model="notifications[event.emailsKey]"
+                                class="mt-1.5"
+                                placeholder="Opcional: deja vacío para usar los destinatarios generales"
+                            />
+                            <p v-if="pageErrors[event.errorKey]" class="mt-1 text-xs font-medium text-destructive">
+                                {{ pageErrors[event.errorKey] }}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-5 flex flex-wrap items-center gap-3">
+                    <Button :disabled="savingNotifications" @click="saveNotifications">
+                        {{ savingNotifications ? 'Guardando…' : 'Guardar notificaciones' }}
+                    </Button>
+                </div>
+
+                <div class="mt-6 border-t border-border pt-5">
+                    <h3 class="text-sm font-semibold">Enviar correo de prueba</h3>
+                    <p class="mt-1 text-xs text-muted-foreground">
+                        Verifica que el servidor de correo entrega los mensajes. Si dejas el campo vacío se enviará a todos los destinatarios guardados.
+                    </p>
+                    <div class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+                        <div class="flex-1">
+                            <Label class="text-xs">Correo de prueba (opcional)</Label>
+                            <Input
+                                v-model="testEmailAddress"
+                                type="email"
+                                class="mt-1.5"
+                                placeholder="tu-correo@wecar.mx"
+                            />
+                            <p v-if="pageErrors.email" class="mt-1 text-xs font-medium text-destructive">
+                                {{ pageErrors.email }}
+                            </p>
+                        </div>
+                        <Button variant="outline" :disabled="sendingTestEmail" @click="sendTestNotification">
+                            <Send class="mr-1.5 h-4 w-4" />
+                            {{ sendingTestEmail ? 'Enviando…' : 'Enviar prueba' }}
+                        </Button>
+                    </div>
+                </div>
             </template>
 
             <template v-else-if="active === 'contact_info'">

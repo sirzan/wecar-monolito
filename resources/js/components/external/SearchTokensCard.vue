@@ -20,10 +20,8 @@ const isPaused = ref(false);
 const failedLogos = ref<Record<string, boolean>>({});
 
 const sourceIcons: Record<string, string> = {
-    autocosmos: '/images/platforms/autocosmos-icon.png',
     facebook: '/images/platforms/facebook-icon.png',
     google: '/images/platforms/google-icon.png',
-    kavak: '/images/platforms/kavak-icon.png',
     mercadolibre: '/images/platforms/mercadolibre-icon.svg',
     seminuevos: '/images/platforms/seminuevos-icon.png',
 };

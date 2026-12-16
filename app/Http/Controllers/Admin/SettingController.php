@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\SiteSetting;
+use App\Services\AdminNotificationService;
 use App\Services\Certifications\CertificationConfig;
 use App\Services\PaymentMethodsService;
 use Illuminate\Http\RedirectResponse;
@@ -18,10 +19,11 @@ class SettingController extends Controller
     public function __construct(
         private readonly CertificationConfig $certifications,
         private readonly PaymentMethodsService $paymentMethods,
+        private readonly AdminNotificationService $adminNotifications,
     ) {}
 
     private const KEYS = [
-        'payments', 'contact_info', 'about_page', 'footer_config',
+        'payments', 'notifications', 'contact_info', 'about_page', 'footer_config',
         'warranty_config', 'privacy_policy', 'terms_conditions', 'certification_config',
     ];
 
@@ -30,9 +32,11 @@ class SettingController extends Controller
         $settings = [];
 
         foreach (self::KEYS as $key) {
-            $settings[$key] = $key === 'certification_config'
-                ? $this->certifications->settings()
-                : SiteSetting::get($key, []);
+            $settings[$key] = match ($key) {
+                'certification_config' => $this->certifications->settings(),
+                'notifications' => $this->adminNotifications->settings(),
+                default => SiteSetting::get($key, []),
+            };
         }
 
         $paymentSettings = is_array($settings['payments'] ?? null) ? $settings['payments'] : [];
@@ -41,6 +45,7 @@ class SettingController extends Controller
             'settings' => $settings,
             'keys' => self::KEYS,
             'paymentStatus' => $this->paymentMethods->adminStatus($paymentSettings),
+            'mailStatus' => $this->adminNotifications->mailStatus(),
         ]);
     }
 
@@ -81,8 +86,66 @@ class SettingController extends Controller
             }
         }
 
+        if ($validated['key'] === 'notifications') {
+            $raw = $validated['value'];
+            $emailFields = [
+                'recipients' => 'correos destinatarios generales',
+                'user_registered_emails' => 'correos para nuevos usuarios',
+                'car_created_emails' => 'correos para nuevos autos',
+                'plan_purchased_emails' => 'correos para planes adquiridos',
+            ];
+
+            $errors = [];
+
+            foreach ($emailFields as $field => $label) {
+                $invalid = $this->adminNotifications->invalidEmails($raw[$field] ?? []);
+
+                if ($invalid !== []) {
+                    $errors["value.{$field}"] = 'Los siguientes '.$label.' no son válidos: '.implode(', ', $invalid);
+                }
+            }
+
+            if ($errors !== []) {
+                throw ValidationException::withMessages($errors);
+            }
+
+            $validated['value'] = [
+                'recipients' => $this->adminNotifications->parseEmails($raw['recipients'] ?? []),
+                'notify_user_registered' => filter_var($raw['notify_user_registered'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                'user_registered_emails' => $this->adminNotifications->parseEmails($raw['user_registered_emails'] ?? []),
+                'notify_car_created' => filter_var($raw['notify_car_created'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                'car_created_emails' => $this->adminNotifications->parseEmails($raw['car_created_emails'] ?? []),
+                'notify_plan_purchased' => filter_var($raw['notify_plan_purchased'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                'plan_purchased_emails' => $this->adminNotifications->parseEmails($raw['plan_purchased_emails'] ?? []),
+            ];
+        }
+
         SiteSetting::put($validated['key'], $validated['value'], $request->user()->getKey());
 
         return back()->with('success', 'Configuración guardada.');
+    }
+
+    public function sendTestNotification(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'email' => ['nullable', 'email', 'max:255'],
+        ]);
+
+        try {
+            $sentTo = $this->adminNotifications->sendTest(
+                $validated['email'] ?? null,
+                $request->user(),
+            );
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return back()->with('error', 'No se pudo enviar el correo de prueba: '.$exception->getMessage());
+        }
+
+        if ($sentTo === []) {
+            return back()->with('error', 'Configura y guarda al menos un correo destinatario (o ingresa uno de prueba) antes de enviar.');
+        }
+
+        return back()->with('success', 'Correo de prueba enviado a: '.implode(', ', $sentTo));
     }
 }

@@ -2,11 +2,8 @@ const ALLOWED_FILTERS = [
     'q',
     'brand',
     'model',
-<<<<<<< HEAD
     'version',
-=======
     'city',
->>>>>>> c98a91899c030076714e5c12c7f6d13d1cab8374
     'body',
     'transmission',
     'fuel',
