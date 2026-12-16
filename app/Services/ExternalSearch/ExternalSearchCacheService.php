@@ -605,6 +605,8 @@ class ExternalSearchCacheService
                 'id' => (string) $row->external_id,
                 'slug' => (string) $row->slug,
                 'title' => $title,
+                'brand' => $row->make,
+                'model' => $row->model,
                 'price' => $row->price !== null ? (int) round((float) $row->price) : null,
                 'year' => $row->year,
                 'km' => $row->mileage,

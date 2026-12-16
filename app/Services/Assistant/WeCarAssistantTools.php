@@ -37,6 +37,34 @@ class WeCarAssistantTools
             [
                 'type' => 'function',
                 'function' => [
+                    'name' => 'get_wecar_info',
+                    'description' => 'Consulta información verificada sobre servicios, procesos y navegación de WeCar. Úsala para preguntas generales sobre WeCar que no requieran buscar un vehículo específico.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'topic' => [
+                                'type' => 'string',
+                                'enum' => [
+                                    'services',
+                                    'buy',
+                                    'sell',
+                                    'financing',
+                                    'certifications',
+                                    'warranty',
+                                    'agencies',
+                                    'comparison',
+                                    'contact',
+                                ],
+                                'description' => 'Tema específico de WeCar que el usuario quiere conocer.',
+                            ],
+                        ],
+                        'required' => ['topic'],
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
                     'name' => 'search_inventory',
                     'description' => 'Busca autos reales disponibles tanto en el catálogo local de WeCar (Car) como en anuncios externos guardados (Mercado Libre, Kavak, Seminuevos, Facebook Marketplace, Autocosmos). Úsala siempre que el usuario pida buscar, recomendar o explorar autos.',
                     'parameters' => [
@@ -134,6 +162,7 @@ class WeCarAssistantTools
         return match ($name) {
             'search_inventory' => $this->searchInventory($arguments),
             'get_car_details' => $this->getCarDetails($arguments),
+            'get_wecar_info' => $this->getWecarInfo($arguments),
             'simulate_financing' => $this->simulateFinancing($arguments, $user),
             'list_financieras_policies' => $this->listFinancierasPolicies($arguments),
             default => [
@@ -351,11 +380,111 @@ class WeCarAssistantTools
 
     /**
      * @param  array<string, mixed>  $args
-     * @return array{modelPayload: array<string, mixed>, financing: array<string, mixed>}
+     * @return array{modelPayload: array<string, mixed>}
+     */
+    public function getWecarInfo(array $args): array
+    {
+        $topic = is_string($args['topic'] ?? null) ? $args['topic'] : 'services';
+
+        $topics = [
+            'services' => [
+                'title' => 'Servicios de WeCar',
+                'summary' => 'WeCar permite explorar, comprar y vender autos, consultar opciones de financiamiento, comparar vehículos y solicitar servicios de certificación y garantía.',
+                'links' => [
+                    ['label' => 'Comprar autos', 'url' => route('comprar')],
+                    ['label' => 'Vender un auto', 'url' => route('vende')],
+                    ['label' => 'Financiamiento', 'url' => route('credito')],
+                    ['label' => 'Certificaciones', 'url' => route('certificaciones')],
+                    ['label' => 'Garantía', 'url' => route('garantia')],
+                ],
+            ],
+            'buy' => [
+                'title' => 'Comprar un auto en WeCar',
+                'summary' => 'Puedes buscar autos publicados en WeCar y anuncios disponibles de otras plataformas desde el catálogo. Usa filtros de marca, modelo, año, precio, ciudad y características.',
+                'links' => [
+                    ['label' => 'Abrir catálogo', 'url' => route('comprar')],
+                ],
+            ],
+            'sell' => [
+                'title' => 'Vender un auto en WeCar',
+                'summary' => 'Puedes publicar un auto proporcionando sus datos, fotografías y medios de contacto. El catálogo muestra la publicación cuando cumple las condiciones de publicación correspondientes.',
+                'links' => [
+                    ['label' => 'Publicar un auto', 'url' => route('vende')],
+                ],
+            ],
+            'financing' => [
+                'title' => 'Financiamiento automotriz',
+                'summary' => 'WeCar permite simular mensualidades, enganche y plazo, y consultar opciones de financieras activas. Las simulaciones son referenciales hasta que una financiera revise la solicitud.',
+                'links' => [
+                    ['label' => 'Simular financiamiento', 'url' => route('credito')],
+                ],
+            ],
+            'certifications' => [
+                'title' => 'Certificaciones WeCar',
+                'summary' => 'Puedes solicitar una certificación para revisar aspectos mecánicos y legales de un vehículo y agendar una cita conforme a la disponibilidad publicada.',
+                'links' => [
+                    ['label' => 'Ver certificaciones', 'url' => route('certificaciones')],
+                ],
+            ],
+            'warranty' => [
+                'title' => 'Garantía WeCar',
+                'summary' => 'WeCar ofrece un cotizador de garantía para consultar el costo estimado y la vigencia de una cotización con los datos del vehículo.',
+                'links' => [
+                    ['label' => 'Cotizar garantía', 'url' => route('garantia')],
+                ],
+            ],
+            'agencies' => [
+                'title' => 'Agencias en WeCar',
+                'summary' => 'Las agencias pueden administrar inventario, equipo, leads y facturación. Sus autos publicados aparecen dentro del catálogo y sus perfiles públicos tienen una página propia.',
+                'links' => [
+                    ['label' => 'Explorar catálogo', 'url' => route('comprar')],
+                ],
+            ],
+            'comparison' => [
+                'title' => 'Comparador de vehículos',
+                'summary' => 'Puedes seleccionar hasta tres vehículos del catálogo, incluyendo vehículos externos disponibles, y compararlos por precio, año, kilometraje y características disponibles.',
+                'links' => [
+                    ['label' => 'Abrir comparador', 'url' => route('comparar')],
+                ],
+            ],
+            'contact' => [
+                'title' => 'Contacto WeCar',
+                'summary' => 'Puedes comunicarte con WeCar desde la página de contacto para solicitar ayuda sobre publicaciones, compras, financiamiento, certificaciones o garantía.',
+                'links' => [
+                    ['label' => 'Contactar a WeCar', 'url' => route('contacto')],
+                ],
+            ],
+        ];
+
+        $data = $topics[$topic] ?? $topics['services'];
+
+        return [
+            'modelPayload' => [
+                'verified' => true,
+                'topic' => array_key_exists($topic, $topics) ? $topic : 'services',
+                ...$data,
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @return array{modelPayload: array<string, mixed>, financing: array<string, mixed>|null}
      */
     public function simulateFinancing(array $args, ?User $user = null): array
     {
-        $price = max(50000.0, (float) ($args['price'] ?? 280000));
+        if (! isset($args['price']) || ! is_numeric($args['price']) || (float) $args['price'] <= 0) {
+            return [
+                'financing' => null,
+                'modelPayload' => [
+                    'ready' => false,
+                    'needsInput' => ['price'],
+                    'message' => 'Necesito el precio del vehículo para calcular una simulación.',
+                ],
+            ];
+        }
+
+        $price = max(50000.0, (float) $args['price']);
         $year = isset($args['year']) && is_numeric($args['year']) ? (int) $args['year'] : ((int) date('Y') - 3);
         $brand = is_string($args['brand'] ?? null) ? trim($args['brand']) : '';
         $model = is_string($args['model'] ?? null) ? trim($args['model']) : '';
@@ -595,11 +724,16 @@ class WeCarAssistantTools
             'title' => (string) ($resolved['title'] ?? trim(implode(' ', array_filter([$car->brand?->name, $car->model?->name, $car->year])))),
             'brand' => $car->brand?->name,
             'model' => $car->model?->name,
+            'version' => $car->version?->name,
             'year' => (int) $car->year,
             'price' => (float) $car->price,
             'km' => $car->km !== null ? (int) $car->km : null,
             'location' => $car->city ?: $car->state,
             'image' => $resolved['image'] ?? null,
+            'gallery' => $resolved['gallery'] ?? [],
+            'body' => $car->body,
+            'transmission' => $car->transmission,
+            'fuel' => $car->fuel,
             'platformName' => 'WeCar',
             'platformColor' => '#FF5A1F',
             'platformInitials' => 'WC',
@@ -619,13 +753,18 @@ class WeCarAssistantTools
             'id' => (string) ($car['id'] ?? ''),
             'slug' => (string) ($car['slug'] ?? $car['id'] ?? ''),
             'title' => (string) ($car['title'] ?? 'Vehículo externo'),
-            'brand' => $presented['brand'] ?? null,
-            'model' => $presented['model'] ?? null,
+            'brand' => $presented['brand'] ?? $car['brand'] ?? null,
+            'model' => $presented['model'] ?? $car['model'] ?? null,
+            'version' => $presented['version'] ?? null,
             'year' => isset($car['year']) && is_numeric($car['year']) ? (int) $car['year'] : null,
             'price' => isset($car['price']) && is_numeric($car['price']) ? (float) $car['price'] : null,
             'km' => isset($car['km']) && is_numeric($car['km']) ? (int) $car['km'] : null,
             'location' => is_string($car['location'] ?? null) ? $car['location'] : null,
             'image' => is_string($car['imageUrl'] ?? null) ? $car['imageUrl'] : null,
+            'gallery' => is_array($car['gallery'] ?? null) ? $car['gallery'] : [],
+            'body' => $car['body'] ?? null,
+            'transmission' => $car['transmission'] ?? null,
+            'fuel' => $car['fuel'] ?? null,
             'platformName' => (string) ($car['platformName'] ?? 'Otra plataforma'),
             'platformColor' => (string) ($car['platformColor'] ?? '#0f1729'),
             'platformInitials' => (string) ($car['platformInitials'] ?? 'EX'),
