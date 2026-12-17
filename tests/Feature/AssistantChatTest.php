@@ -87,6 +87,34 @@ function createActiveFinanciera(array $overrides = []): Financiera
     ]);
 }
 
+function createPublishedAudiManual(): Car
+{
+    $brand = CarBrand::query()->firstOrCreate(['slug' => 'audi'], ['name' => 'Audi']);
+    $model = CarModel::query()->firstOrCreate(
+        ['brand_id' => $brand->getKey(), 'slug' => 'q5'],
+        ['name' => 'Q5'],
+    );
+    $status = CarStatus::query()->firstOrCreate(['name' => 'en_venta'], ['label' => 'En Venta']);
+
+    return Car::query()->create([
+        'owner_id' => null,
+        'brand_id' => $brand->getKey(),
+        'model_id' => $model->getKey(),
+        'status_id' => $status->getKey(),
+        'slug' => 'audi-q5-2022-assistant',
+        'year' => 2022,
+        'km' => 45000,
+        'price' => 620000,
+        'city' => 'Monterrey, NL',
+        'body' => 'SUV',
+        'transmission' => 'Manual',
+        'fuel' => 'Gasolina',
+        'description' => 'Audi Q5 manual disponible para prueba del asistente.',
+        'is_published' => true,
+        'published_at' => now(),
+    ]);
+}
+
 it('searches both local and external inventory through openai tool calling', function () {
     config()->set('services.openai.key', 'test-openai-key');
     config()->set('services.openai.model', 'gpt-4o-mini');
@@ -306,6 +334,30 @@ it('falls back cleanly when openai api key is missing', function () {
         ->assertJsonPath('financing.price', 300000)
         ->assertJsonPath('financing.downPaymentPct', 25)
         ->assertJsonPath('financing.termMonths', 36);
+});
+
+it('parses conversational inventory requests without openai', function () {
+    config()->set('services.openai.key', '');
+    $car = createPublishedAudiManual();
+
+    $audiResponse = $this->postJson(route('assistant.chat'), [
+        'messages' => [
+            ['role' => 'user', 'content' => '¿Tienes Audi?'],
+        ],
+    ]);
+
+    $manualResponse = $this->postJson(route('assistant.chat'), [
+        'messages' => [
+            ['role' => 'user', 'content' => '¿Tienes autos mecanicos_?'],
+        ],
+    ]);
+
+    $audiResponse->assertOk()
+        ->assertJsonPath('source', 'fallback')
+        ->assertJsonPath('cars.0.id', $car->getKey());
+    $manualResponse->assertOk()
+        ->assertJsonPath('source', 'fallback')
+        ->assertJsonPath('cars.0.id', $car->getKey());
 });
 
 it('answers WeCar service questions through a verified information tool', function () {

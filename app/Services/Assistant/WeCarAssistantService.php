@@ -477,35 +477,7 @@ class WeCarAssistantService
      */
     private function extractBasicSearchArgs(string $text): array
     {
-        $args = [];
-        $lower = Str::lower(Str::ascii($text));
-
-        if (preg_match('/\b(?:hasta|maximo|menos de)\s*\$?\s*(\d{1,3}(?:,\d{3})+|\d+)\s*(mil|k)?\b/', $lower, $match)) {
-            $val = (float) str_replace(',', '', $match[1]);
-            if (! empty($match[2])) {
-                $val *= 1000;
-            }
-            if ($val >= 25000) {
-                $args['max_price'] = $val;
-            }
-        }
-
-        if (preg_match('/\b(20[0-2]\d)\b/', $lower, $yearMatch)) {
-            $args['min_year'] = (int) $yearMatch[1];
-        }
-
-        foreach (['suv' => 'SUV', 'sedan' => 'Sedán', 'pickup' => 'Pickup', 'hatchback' => 'Hatchback'] as $needle => $label) {
-            if (str_contains($lower, $needle)) {
-                $args['body'] = $label;
-                break;
-            }
-        }
-
-        if ($args === [] && $text !== '') {
-            $args['q'] = $text;
-        }
-
-        return $args;
+        return $this->tools->parseSearchQuery($text);
     }
 
     /**

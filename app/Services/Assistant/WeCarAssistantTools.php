@@ -13,6 +13,7 @@ use App\Services\CreditOfferService;
 use App\Services\CreditScoringService;
 use App\Services\ExternalSearch\ExternalSearchCacheService;
 use App\Services\MembershipService;
+use App\Services\VehicleSearchQueryParser;
 use App\Support\ExternalListingPresenter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
@@ -24,6 +25,7 @@ class WeCarAssistantTools
         private readonly CreditScoringService $scoring,
         private readonly CreditOfferService $offers,
         private readonly MembershipService $memberships,
+        private readonly VehicleSearchQueryParser $queryParser,
     ) {}
 
     /**
@@ -208,6 +210,15 @@ class WeCarAssistantTools
      */
     public function searchInventory(array $args): array
     {
+        $query = is_string($args['q'] ?? null) ? trim($args['q']) : '';
+        $parsed = $query !== '' ? $this->queryParser->parse($query) : [];
+
+        foreach ($parsed as $key => $value) {
+            if ($key === 'q' || ! array_key_exists($key, $args) || $args[$key] === null || $args[$key] === '') {
+                $args[$key] = $value;
+            }
+        }
+
         $filters = $this->normalizeSearchFilters($args);
 
         $localQuery = Car::query()
@@ -324,6 +335,14 @@ class WeCarAssistantTools
                 ], $cards),
             ],
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function parseSearchQuery(string $text): array
+    {
+        return $this->queryParser->parse($text);
     }
 
     /**
@@ -808,14 +827,22 @@ class WeCarAssistantTools
 
             if (filled($args['model'] ?? null) && $brand !== null) {
                 $modelInput = trim((string) $args['model']);
-                $modelRow = CarModel::query()
-                    ->where('brand_id', $brand->getKey())
-                    ->where(function (Builder $q) use ($modelInput) {
-                        $q->where('slug', Str::slug($modelInput))
-                            ->orWhereRaw('lower(name) = ?', [mb_strtolower($modelInput)])
-                            ->orWhereLike('name', '%'.$modelInput.'%');
-                    })
-                    ->first(['id']);
+
+                if (Str::isUuid($modelInput)) {
+                    $modelRow = CarModel::query()
+                        ->whereKey($modelInput)
+                        ->where('brand_id', $brand->getKey())
+                        ->first(['id']);
+                } else {
+                    $modelRow = CarModel::query()
+                        ->where('brand_id', $brand->getKey())
+                        ->where(function (Builder $q) use ($modelInput) {
+                            $q->where('slug', Str::slug($modelInput))
+                                ->orWhereRaw('lower(name) = ?', [mb_strtolower($modelInput)])
+                                ->orWhereLike('name', '%'.$modelInput.'%');
+                        })
+                        ->first(['id']);
+                }
 
                 if ($modelRow !== null) {
                     $filters['model'] = (string) $modelRow->getKey();
