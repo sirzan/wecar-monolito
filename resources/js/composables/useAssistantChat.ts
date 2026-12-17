@@ -240,6 +240,7 @@ export function useAssistantChat() {
                 'Cotizar crédito para este auto',
                 '¿Qué enganche mínimo piden para este año?',
                 'Buscar autos similares más económicos',
+                '¿Qué debo revisar de este auto?',
             ];
         }
 
@@ -255,6 +256,7 @@ export function useAssistantChat() {
             '¿Qué servicios ofrece WeCar?',
             '¿Cómo funciona comprar un auto?',
             '¿Cómo puedo vender mi auto?',
+            '¿Qué debo revisar al comprar un auto usado?',
             'Busco SUV automática hasta $400,000',
         ];
     });

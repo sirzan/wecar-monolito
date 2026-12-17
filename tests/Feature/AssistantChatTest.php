@@ -379,6 +379,53 @@ it('does not invent a price when a financing request lacks a vehicle price', fun
     expect($response->json('reply'))->toContain('precio');
 });
 
+it('answers technical automotive questions through the technical guidance tool', function () {
+    config()->set('services.openai.key', 'test-openai-key');
+
+    Http::fake([
+        'https://api.openai.com/v1/chat/completions' => Http::sequence()
+            ->push([
+                'choices' => [[
+                    'message' => [
+                        'role' => 'assistant',
+                        'content' => null,
+                        'tool_calls' => [[
+                            'id' => 'call_technical_1',
+                            'type' => 'function',
+                            'function' => [
+                                'name' => 'get_technical_auto_info',
+                                'arguments' => json_encode([
+                                    'topic' => 'buying_inspection',
+                                    'question' => '¿Qué debo revisar al comprar un auto usado?',
+                                ]),
+                            ],
+                        ]],
+                    ],
+                ]],
+            ])
+            ->push([
+                'choices' => [[
+                    'message' => [
+                        'role' => 'assistant',
+                        'content' => 'Antes de comprarlo revisa documentos, NIV, prueba de manejo, escaneo e inspección independiente.',
+                    ],
+                ]],
+            ]),
+    ]);
+
+    $response = $this->postJson(route('assistant.chat'), [
+        'messages' => [
+            ['role' => 'user', 'content' => '¿Qué debo revisar al comprar un auto usado?'],
+        ],
+    ]);
+
+    $response->assertOk()
+        ->assertJsonPath('source', 'ai')
+        ->assertJsonPath('reply', 'Antes de comprarlo revisa documentos, NIV, prueba de manejo, escaneo e inspección independiente.')
+        ->assertJsonPath('financing', null)
+        ->assertJsonCount(0, 'cars');
+});
+
 it('validates chat payload strictly', function () {
     $this->postJson(route('assistant.chat'), [
         'messages' => [

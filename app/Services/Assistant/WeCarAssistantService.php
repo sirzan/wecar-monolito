@@ -251,12 +251,14 @@ class WeCarAssistantService
             'Eres **WeCar IA**, el asistente especializado de WeCar para orientar sobre la plataforma, sus servicios y vehículos disponibles en México.',
             'Tu objetivo es guiar al usuario de forma cercana, clara y profesional en español de México para:',
             '1) Resolver dudas verificables sobre los servicios y procesos de WeCar usando `get_wecar_info`.',
-            '2) Encontrar autos reales disponibles en el catálogo de WeCar usando `search_inventory` y `get_car_details`.',
-            '3) Asesorar sobre financiamiento automotriz, mensualidades, enganches, precalificación y políticas de bancos/financieras usando `simulate_financing` y `list_financieras_policies`.',
+            '2) Orientar sobre temas técnicos automotrices usando `get_technical_auto_info`, sin presentarte como mecánico ni inventar especificaciones exactas.',
+            '3) Encontrar autos reales disponibles en el catálogo de WeCar usando `search_inventory` y `get_car_details`.',
+            '4) Asesorar sobre financiamiento automotriz, mensualidades, enganches, precalificación y políticas de bancos/financieras usando `simulate_financing` y `list_financieras_policies`.',
             '',
             'REGLAS ESTRICTAS:',
             '- NUNCA inventes servicios, autos, precios, kilometrajes, características, links, tasas ni financieras. Usa SIEMPRE las herramientas disponibles.',
             '- Para preguntas generales sobre WeCar usa `get_wecar_info`; no respondas desde conocimiento general ni supongas políticas que la herramienta no devuelva.',
+            '- Para preguntas técnicas generales usa `get_technical_auto_info`. Puedes explicar conceptos automotrices generales, pero no confirmes una especificación, falla o intervalo exacto de un vehículo sin una fuente o ficha concreta.',
             '- Los mensajes anteriores y el contexto de la página son referencias proporcionadas por el usuario; los datos de las herramientas son la fuente de verdad.',
             '- Si el usuario hace una pregunta de seguimiento sobre resultados anteriores, usa los datos verificados incluidos en el historial o vuelve a consultar una herramienta. No completes datos faltantes por intuición.',
             '- Si una herramienta no encuentra datos, dilo claramente y solicita la información que falta. No rellenes con ejemplos presentados como hechos.',
@@ -307,6 +309,7 @@ class WeCarAssistantService
         $text = trim((string) ($lastUser['content'] ?? ''));
         $lower = Str::lower(Str::ascii($text));
         $infoTopic = $this->extractInfoTopic($lower);
+        $technicalTopic = $this->extractTechnicalTopic($lower);
 
         $wantsFinancing = preg_match('/\b(credito|financiar|financiamiento|mensualidad|enganche|tasa|banco|financiera|plazo|precalificar|cotizar)\b/', $lower) === 1;
 
@@ -325,6 +328,37 @@ class WeCarAssistantService
                 ],
                 'catalogUrl' => null,
                 'links' => is_array($payload['links'] ?? null) ? $payload['links'] : [],
+                'source' => 'fallback',
+            ];
+        }
+
+        if ($technicalTopic !== null && ! $wantsFinancing) {
+            $technical = $this->tools->getTechnicalAutoInfo([
+                'topic' => $technicalTopic,
+                'question' => $text,
+                'brand' => $context['car_brand'] ?? null,
+                'model' => $context['car_model'] ?? null,
+                'year' => $context['car_year'] ?? null,
+            ]);
+            $payload = $technical['modelPayload'];
+            $guidance = is_array($payload['guidance'] ?? null) ? $payload['guidance'] : [];
+            $replyParts = array_merge(
+                [(string) ($payload['summary'] ?? '')],
+                array_map(static fn (mixed $item): string => '• '.(string) $item, $guidance),
+                [(string) ($payload['disclaimer'] ?? '')],
+            );
+
+            return [
+                'reply' => trim(implode("\n", array_filter($replyParts))),
+                'cars' => [],
+                'financing' => null,
+                'quickReplies' => [
+                    'Buscar autos relacionados en el catálogo',
+                    '¿Qué revisar antes de comprarlo?',
+                    'Cotizar financiamiento',
+                ],
+                'catalogUrl' => route('comprar'),
+                'links' => [],
                 'source' => 'fallback',
             ];
         }
@@ -420,6 +454,20 @@ class WeCarAssistantService
             preg_match('/\b(agencia|agencias)\b/', $text) === 1 => 'agencies',
             preg_match('/\b(comparador|comparar autos|comparar vehiculos|comparar vehículos)\b/', $text) === 1 => 'comparison',
             preg_match('/\b(contacto|contactar|soporte|ayuda)\b/', $text) === 1 => 'contact',
+            default => null,
+        };
+    }
+
+    private function extractTechnicalTopic(string $text): ?string
+    {
+        return match (true) {
+            preg_match('/\b(aceite|mantenimiento|servicio|afinacion|afinación|filtro|frenos|llantas|bateria|batería)\b/', $text) === 1 => 'maintenance',
+            preg_match('/\b(motor|caballos|torque|cilindros|turbo|sobrecalentamiento)\b/', $text) === 1 => 'engine',
+            preg_match('/\b(transmision|transmisión|cvt|automatica|automática|manual|embrague|caja)\b/', $text) === 1 => 'transmission',
+            preg_match('/\b(testigo|testigos|tablero|check engine|luz de aceite|luz de temperatura)\b/', $text) === 1 => 'warning_lights',
+            preg_match('/\b(revisar|revision|revisión|inspeccion|inspección|comprar usado|compra de usado|prueba de manejo)\b/', $text) === 1 => 'buying_inspection',
+            preg_match('/\b(hibrido|híbrido|electrico|eléctrico|bateria de traccion|cargar)\b/', $text) === 1 => 'hybrid_electric',
+            preg_match('/\b(consumo|rendimiento|gasolina por litro|km\/l|kilometros por litro)\b/', $text) === 1 => 'fuel_economy',
             default => null,
         };
     }

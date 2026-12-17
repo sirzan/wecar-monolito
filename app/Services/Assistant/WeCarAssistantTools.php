@@ -37,6 +37,36 @@ class WeCarAssistantTools
             [
                 'type' => 'function',
                 'function' => [
+                    'name' => 'get_technical_auto_info',
+                    'description' => 'Entrega orientación técnica general y segura sobre vehículos. Úsala para preguntas de mantenimiento, motor, transmisión, testigos, inspección de autos usados, híbridos/eléctricos o consumo. No inventa especificaciones exactas de un modelo.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'topic' => [
+                                'type' => 'string',
+                                'enum' => [
+                                    'maintenance',
+                                    'engine',
+                                    'transmission',
+                                    'warning_lights',
+                                    'buying_inspection',
+                                    'hybrid_electric',
+                                    'fuel_economy',
+                                    'general',
+                                ],
+                            ],
+                            'question' => ['type' => 'string'],
+                            'brand' => ['type' => 'string'],
+                            'model' => ['type' => 'string'],
+                            'year' => ['type' => 'integer'],
+                        ],
+                        'required' => ['topic', 'question'],
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
                     'name' => 'get_wecar_info',
                     'description' => 'Consulta información verificada sobre servicios, procesos y navegación de WeCar. Úsala para preguntas generales sobre WeCar que no requieran buscar un vehículo específico.',
                     'parameters' => [
@@ -162,6 +192,7 @@ class WeCarAssistantTools
         return match ($name) {
             'search_inventory' => $this->searchInventory($arguments),
             'get_car_details' => $this->getCarDetails($arguments),
+            'get_technical_auto_info' => $this->getTechnicalAutoInfo($arguments),
             'get_wecar_info' => $this->getWecarInfo($arguments),
             'simulate_financing' => $this->simulateFinancing($arguments, $user),
             'list_financieras_policies' => $this->listFinancierasPolicies($arguments),
@@ -463,6 +494,107 @@ class WeCarAssistantTools
                 'verified' => true,
                 'topic' => array_key_exists($topic, $topics) ? $topic : 'services',
                 ...$data,
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @return array{modelPayload: array<string, mixed>}
+     */
+    public function getTechnicalAutoInfo(array $args): array
+    {
+        $topic = is_string($args['topic'] ?? null) ? $args['topic'] : 'general';
+
+        $topics = [
+            'maintenance' => [
+                'title' => 'Mantenimiento preventivo',
+                'summary' => 'El mantenimiento preventivo reduce fallas y ayuda a conservar el valor del auto.',
+                'guidance' => [
+                    'Consulta el manual y respeta sus intervalos de servicio.',
+                    'Revisa aceite, filtros, líquidos, frenos, llantas, batería y suspensión.',
+                    'Registra servicios y conserva facturas para demostrar el cuidado del vehículo.',
+                ],
+            ],
+            'engine' => [
+                'title' => 'Motor',
+                'summary' => 'El estado del motor debe evaluarse con el auto frío y caliente, no solo por su apariencia.',
+                'guidance' => [
+                    'Busca arranque fácil, ralentí estable, humo anormal, fugas y ruidos metálicos.',
+                    'Revisa temperatura, testigos y posibles rastros de mezcla de aceite y refrigerante.',
+                    'Una inspección profesional y un escaneo son recomendables antes de comprar un usado.',
+                ],
+            ],
+            'transmission' => [
+                'title' => 'Transmisión',
+                'summary' => 'Cada transmisión tiene sensaciones y mantenimiento distintos; una prueba de manejo es esencial.',
+                'guidance' => [
+                    'Una automática debe hacer cambios suaves, sin golpes ni retrasos excesivos.',
+                    'Una CVT puede sentirse diferente, pero no debe presentar tirones, zumbidos anormales o pérdida de respuesta.',
+                    'En una manual revisa embrague, cambios, ruido y punto de acoplamiento.',
+                ],
+            ],
+            'warning_lights' => [
+                'title' => 'Testigos del tablero',
+                'summary' => 'Un testigo encendido debe interpretarse junto con los síntomas del vehículo y su manual.',
+                'guidance' => [
+                    'Si aparece aceite, temperatura, frenos o una alerta roja, detén el auto en un lugar seguro y solicita asistencia.',
+                    'Check engine puede tener causas menores o graves; requiere un escaneo para conocer el código.',
+                    'No borres códigos ni desconectes la batería antes de diagnosticar el problema.',
+                ],
+            ],
+            'buying_inspection' => [
+                'title' => 'Revisión antes de comprar un usado',
+                'summary' => 'Una revisión documental, mecánica y legal ayuda a reducir riesgos antes de pagar.',
+                'guidance' => [
+                    'Confirma NIV/VIN, factura, historial, adeudos, placas y coincidencia de documentos.',
+                    'Haz una prueba de manejo con arranque en frío y revisa motor, transmisión, frenos, suspensión y llantas.',
+                    'Solicita un escaneo y una inspección independiente; la certificación de WeCar puede complementar este proceso.',
+                ],
+            ],
+            'hybrid_electric' => [
+                'title' => 'Vehículos híbridos y eléctricos',
+                'summary' => 'Además del estado general, importa la salud de la batería de tracción y el sistema de carga.',
+                'guidance' => [
+                    'Verifica autonomía, historial de carga, garantías y reportes de batería.',
+                    'Revisa cable, cargador, conectores y alertas del sistema híbrido o eléctrico.',
+                    'No manipules componentes de alto voltaje; cualquier diagnóstico debe hacerlo personal especializado.',
+                ],
+            ],
+            'fuel_economy' => [
+                'title' => 'Consumo de combustible',
+                'summary' => 'El consumo real depende de tráfico, carga, estilo de manejo, llantas, mantenimiento y clima.',
+                'guidance' => [
+                    'Compara consumos bajo condiciones similares y no solo la cifra de ficha técnica.',
+                    'Presión correcta de llantas, afinación y aceleraciones suaves ayudan al rendimiento.',
+                    'Si el consumo empeora de forma repentina, revisa fugas, sensores, frenos y códigos de diagnóstico.',
+                ],
+            ],
+            'general' => [
+                'title' => 'Orientación técnica automotriz',
+                'summary' => 'Puedo orientarte con mantenimiento, compra de usados, motores, transmisiones, testigos, consumo y tecnología híbrida o eléctrica.',
+                'guidance' => [
+                    'Para una recomendación específica necesito marca, modelo, año y el síntoma o uso que te preocupa.',
+                    'La orientación técnica general no sustituye un diagnóstico profesional.',
+                ],
+            ],
+        ];
+
+        $data = $topics[$topic] ?? $topics['general'];
+
+        return [
+            'modelPayload' => [
+                'verified' => false,
+                'scope' => 'orientacion_tecnica_general',
+                'topic' => array_key_exists($topic, $topics) ? $topic : 'general',
+                'vehicle' => array_filter([
+                    'brand' => $args['brand'] ?? null,
+                    'model' => $args['model'] ?? null,
+                    'year' => $args['year'] ?? null,
+                ], static fn (mixed $value): bool => $value !== null && $value !== ''),
+                'question' => is_string($args['question'] ?? null) ? Str::limit($args['question'], 300) : '',
+                ...$data,
+                'disclaimer' => 'Información general; para fallas, seguridad o especificaciones exactas consulta el manual y un técnico certificado.',
             ],
         ];
     }
