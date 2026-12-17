@@ -79,6 +79,16 @@ interface AssistantPageContext {
     car_model?: string;
 }
 
+interface AssistantSelectedCarContext {
+    id?: string;
+    slug: string;
+    kind: 'local' | 'external';
+    price?: number | null;
+    year?: number | null;
+    brand?: string | null;
+    model?: string | null;
+}
+
 interface AssistantApiResponse {
     reply: string;
     cars?: AssistantCarCard[];
@@ -178,6 +188,15 @@ function messagePayloadContent(message: AssistantMessage): string {
     }
 
     return [message.content, ...facts].join('\n').slice(0, 600);
+}
+
+function normalizedPrompt(value: string): string {
+    return value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
 }
 
 export function useAssistantChat() {
@@ -286,7 +305,10 @@ export function useAssistantChat() {
         }
     }
 
-    async function sendMessage(rawText: string): Promise<void> {
+    async function sendMessage(
+        rawText: string,
+        options: { selectedCar?: AssistantSelectedCarContext } = {},
+    ): Promise<void> {
         const text = rawText.trim().slice(0, 600);
         if (!text || loading.value) {
             return;
@@ -323,7 +345,10 @@ export function useAssistantChat() {
                 },
                 body: JSON.stringify({
                     messages: payloadMessages,
-                    context: pageContext.value,
+                    context: {
+                        ...pageContext.value,
+                        ...(options.selectedCar ? { selected_car: options.selectedCar } : {}),
+                    },
                 }),
             });
 
@@ -362,6 +387,61 @@ export function useAssistantChat() {
         }
     }
 
+    async function sendQuickReply(prompt: string): Promise<void> {
+        const normalized = normalizedPrompt(prompt);
+        const isFinancePrompt = /\b(cotiza|cotizar|credito|financiar|financiamiento)\b/.test(normalized);
+
+        if (!isFinancePrompt) {
+            await sendMessage(prompt);
+
+            return;
+        }
+
+        const assistantCars = messages.value
+            .slice()
+            .reverse()
+            .flatMap((message) => message.role === 'assistant' ? (message.cars ?? []) : []);
+        const normalizedPromptText = normalizedPrompt(prompt);
+        const selectedCar = assistantCars.find((car) => {
+            const title = normalizedPrompt(car.title);
+
+            return title !== '' && normalizedPromptText.includes(title);
+        }) ?? assistantCars[0];
+
+        if (selectedCar) {
+            await sendMessage(prompt, {
+                selectedCar: {
+                    id: selectedCar.id,
+                    slug: selectedCar.slug,
+                    kind: selectedCar.kind,
+                    price: selectedCar.price,
+                    year: selectedCar.year,
+                    brand: selectedCar.brand,
+                    model: selectedCar.model,
+                },
+            });
+
+            return;
+        }
+
+        if (normalizedPromptText.includes('este auto') && pageContext.value.car_slug) {
+            await sendMessage(prompt, {
+                selectedCar: {
+                    slug: pageContext.value.car_slug,
+                    kind: pageContext.value.car_kind ?? 'local',
+                    price: pageContext.value.car_price,
+                    year: pageContext.value.car_year,
+                    brand: pageContext.value.car_brand,
+                    model: pageContext.value.car_model,
+                },
+            });
+
+            return;
+        }
+
+        await sendMessage(prompt);
+    }
+
     async function askToFinanceCar(car: AssistantCarCard): Promise<void> {
         const parts = [`Cotiza el crédito para ${car.title}`];
         if (car.price && car.price > 0) {
@@ -372,7 +452,17 @@ export function useAssistantChat() {
         }
         parts.push('con 20% de enganche a 48 meses');
 
-        await sendMessage(parts.join(' '));
+        await sendMessage(parts.join(' '), {
+            selectedCar: {
+                id: car.id,
+                slug: car.slug,
+                kind: car.kind,
+                price: car.price,
+                year: car.year,
+                brand: car.brand,
+                model: car.model,
+            },
+        });
     }
 
     return {
@@ -387,6 +477,7 @@ export function useAssistantChat() {
         toggle,
         resetConversation,
         sendMessage,
+        sendQuickReply,
         askToFinanceCar,
     };
 }

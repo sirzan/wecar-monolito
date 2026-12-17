@@ -26,6 +26,14 @@ class AssistantController extends Controller
             'context.car_year' => ['nullable', 'integer', 'min:1990', 'max:'.(date('Y') + 2)],
             'context.car_brand' => ['nullable', 'string', 'max:100'],
             'context.car_model' => ['nullable', 'string', 'max:100'],
+            'context.selected_car' => ['nullable', 'array'],
+            'context.selected_car.id' => ['nullable', 'string', 'max:100'],
+            'context.selected_car.slug' => ['required_with:context.selected_car', 'string', 'max:200'],
+            'context.selected_car.kind' => ['required_with:context.selected_car', 'string', Rule::in(['local', 'external'])],
+            'context.selected_car.price' => ['nullable', 'numeric', 'min:0'],
+            'context.selected_car.year' => ['nullable', 'integer', 'min:1990', 'max:'.(date('Y') + 1)],
+            'context.selected_car.brand' => ['nullable', 'string', 'max:100'],
+            'context.selected_car.model' => ['nullable', 'string', 'max:100'],
         ]);
 
         $response = $this->assistant->chat(

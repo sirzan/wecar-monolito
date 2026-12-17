@@ -35,9 +35,10 @@ class VehicleSearchQueryParser
     /** @var array<int, string> */
     private const STOP_WORDS = [
         'a', 'al', 'auto', 'autos', 'busco', 'carro', 'carros', 'coche', 'coches',
-        'con', 'de', 'del', 'el', 'en', 'hay', 'la', 'las', 'los', 'me', 'necesito',
-        'para', 'por', 'que', 'quiero', 'tienes', 'un', 'una', 'vehiculo', 'vehiculos',
-        'venta', 'ver', 'y',
+        'con', 'de', 'del', 'disponible', 'disponibles', 'el', 'en', 'encontrar',
+        'hay', 'la', 'las', 'los', 'me', 'muestra', 'mostrar', 'necesito', 'opcion',
+        'opciones', 'para', 'por', 'que', 'quiero', 'test', 'tienes', 'un', 'una',
+        'vehiculo', 'vehiculos', 'venta', 'ver', 'y',
     ];
 
     /**

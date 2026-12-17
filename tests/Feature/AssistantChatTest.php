@@ -356,10 +356,19 @@ it('parses conversational inventory requests without openai', function () {
         ],
     ]);
 
+    $availableResponse = $this->postJson(route('assistant.chat'), [
+        'messages' => [
+            ['role' => 'user', 'content' => '¿Tienes autos disponibles?'],
+        ],
+    ]);
+
     $audiResponse->assertOk()
         ->assertJsonPath('source', 'fallback')
         ->assertJsonPath('cars.0.id', $car->getKey());
     $manualResponse->assertOk()
+        ->assertJsonPath('source', 'fallback')
+        ->assertJsonPath('cars.0.id', $car->getKey());
+    $availableResponse->assertOk()
         ->assertJsonPath('source', 'fallback')
         ->assertJsonPath('cars.0.id', $car->getKey());
 });
@@ -433,6 +442,30 @@ it('does not invent a price when a financing request lacks a vehicle price', fun
         ->assertJsonPath('financing', null);
 
     expect($response->json('reply'))->toContain('precio');
+});
+
+it('resolves the selected vehicle from the database before financing', function () {
+    config()->set('services.openai.key', '');
+    $car = createPublishedCar();
+    createActiveFinanciera();
+
+    $response = $this->postJson(route('assistant.chat'), [
+        'messages' => [
+            ['role' => 'user', 'content' => 'Cotiza crédito para este auto'],
+        ],
+        'context' => [
+            'selected_car' => [
+                'id' => $car->getKey(),
+                'slug' => $car->slug,
+                'kind' => 'local',
+            ],
+        ],
+    ]);
+
+    $response->assertOk()
+        ->assertJsonPath('source', 'fallback')
+        ->assertJsonPath('financing.price', 385000)
+        ->assertJsonPath('financing.vehicleLabel', 'Toyota RAV4 2021');
 });
 
 it('answers technical automotive questions through the technical guidance tool', function () {

@@ -34,6 +34,7 @@ const {
     close,
     resetConversation,
     sendMessage,
+    sendQuickReply,
     askToFinanceCar,
 } = useAssistantChat();
 
@@ -132,7 +133,7 @@ function handleQuickReply(prompt: string): void {
         return;
     }
 
-    void sendMessage(prompt);
+    void sendQuickReply(prompt);
 }
 
 function handleGlobalKeydown(event: KeyboardEvent): void {

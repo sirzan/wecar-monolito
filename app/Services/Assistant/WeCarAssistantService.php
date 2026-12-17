@@ -28,6 +28,7 @@ class WeCarAssistantService
      */
     public function chat(array $messages, array $context = [], ?User $user = null): array
     {
+        $context = $this->enrichSelectedVehicleContext($context);
         $apiKey = (string) config('services.openai.key');
 
         if ($apiKey === '') {
@@ -195,6 +196,33 @@ class WeCarAssistantService
     }
 
     /**
+     * @param  array<string, mixed>  $context
+     * @return array<string, mixed>
+     */
+    private function enrichSelectedVehicleContext(array $context): array
+    {
+        $selectedCar = $context['selected_car'] ?? null;
+
+        if (! is_array($selectedCar) || ! is_string($selectedCar['slug'] ?? null)) {
+            return $context;
+        }
+
+        $details = $this->tools->getCarDetails([
+            'slug' => $selectedCar['slug'],
+            'kind' => is_string($selectedCar['kind'] ?? null) ? $selectedCar['kind'] : null,
+        ]);
+        $payload = $details['modelPayload'] ?? null;
+
+        if (! is_array($payload) || ! ($payload['found'] ?? false)) {
+            return $context;
+        }
+
+        $context['selected_vehicle'] = $payload;
+
+        return $context;
+    }
+
+    /**
      * @param  array<string, array{label: string, url: string}>  $knownLinks
      * @param  array<string, array<string, mixed>>  $collectedCars
      * @return array{0: string, 1: array<string, array{label: string, url: string}>}
@@ -285,6 +313,19 @@ class WeCarAssistantService
             $lines[] = 'CONTEXTO DE PÁGINA ACTUAL: El usuario navega en `'.$context['path'].'`.';
         }
 
+        if (is_array($context['selected_vehicle'] ?? null) && ($context['selected_vehicle']['found'] ?? false)) {
+            $vehicle = $context['selected_vehicle'];
+            $selectedSummary = trim(implode(' · ', array_filter([
+                $vehicle['title'] ?? null,
+                isset($vehicle['year']) ? 'Año '.$vehicle['year'] : null,
+                isset($vehicle['price']) ? '$'.number_format((float) $vehicle['price'], 0, '.', ',').' MXN' : null,
+                isset($vehicle['km']) ? number_format((int) $vehicle['km']).' km' : null,
+            ])));
+
+            $lines[] = '';
+            $lines[] = 'VEHÍCULO SELECCIONADO DESDE UNA TARJETA: Usa los datos verificados de la ficha consultada para acciones como "cotizar este auto". '.$selectedSummary.'. No pidas nuevamente el precio si ya está disponible en esta ficha.';
+        }
+
         return implode("\n", $lines);
     }
 
@@ -364,9 +405,12 @@ class WeCarAssistantService
         }
 
         if ($wantsFinancing) {
-            $price = isset($context['car_price']) && is_numeric($context['car_price']) && (float) $context['car_price'] > 0
-                ? (float) $context['car_price']
-                : null;
+            $selectedPrice = data_get($context, 'selected_vehicle.price');
+            $price = is_numeric($selectedPrice) && (float) $selectedPrice > 0
+                ? (float) $selectedPrice
+                : (isset($context['car_price']) && is_numeric($context['car_price']) && (float) $context['car_price'] > 0
+                    ? (float) $context['car_price']
+                    : null);
 
             if (preg_match('/\$?\s*(\d{1,3}(?:,\d{3})+|\d{5,7})\b/', $text, $match)) {
                 $parsed = (float) str_replace(',', '', $match[1]);
@@ -403,9 +447,9 @@ class WeCarAssistantService
 
             $result = $this->tools->simulateFinancing([
                 'price' => $price,
-                'year' => $context['car_year'] ?? ((int) date('Y') - 3),
-                'brand' => $context['car_brand'] ?? '',
-                'model' => $context['car_model'] ?? '',
+                'year' => data_get($context, 'selected_vehicle.year', $context['car_year'] ?? ((int) date('Y') - 3)),
+                'brand' => data_get($context, 'selected_vehicle.brand', $context['car_brand'] ?? ''),
+                'model' => data_get($context, 'selected_vehicle.model', $context['car_model'] ?? ''),
                 'down_payment_pct' => $downPct,
                 'term_months' => $term,
             ], $user);
