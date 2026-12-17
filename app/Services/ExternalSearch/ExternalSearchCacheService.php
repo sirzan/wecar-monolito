@@ -287,17 +287,28 @@ class ExternalSearchCacheService
      * @param  array<string, mixed>  $filters
      * @return array{results: array<int, array<string, mixed>>, total: int}
      */
-    public function searchListings(array $filters = [], int $limit = 24, int $offset = 0): array
-    {
+    public function searchListings(
+        array $filters = [],
+        int $limit = 24,
+        int $offset = 0,
+        bool $requireFresh = false,
+    ): array {
         if (ExternalListing::query()->doesntExist()) {
             $this->recentCars(60);
         }
 
-        $query = ExternalListing::query()
-            ->where(function (Builder $builder): void {
+        $query = ExternalListing::query();
+
+        if ($requireFresh) {
+            $query
+                ->whereNotNull('last_seen_at')
+                ->where('last_seen_at', '>=', now()->subDays($this->days()));
+        } else {
+            $query->where(function (Builder $builder): void {
                 $builder->where('last_seen_at', '>=', now()->subDays($this->days()))
                     ->orWhereNull('last_seen_at');
             });
+        }
 
         $brandSlug = is_string($filters['brand'] ?? null) ? trim($filters['brand']) : '';
 

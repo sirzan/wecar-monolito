@@ -98,7 +98,7 @@ class WeCarAssistantTools
                 'type' => 'function',
                 'function' => [
                     'name' => 'search_inventory',
-                    'description' => 'Busca autos reales disponibles tanto en el catálogo local de WeCar (Car) como en anuncios externos guardados (Mercado Libre, Kavak, Seminuevos, Facebook Marketplace, Autocosmos). Úsala siempre que el usuario pida buscar, recomendar o explorar autos.',
+                    'description' => 'Busca autos reales disponibles en el catálogo local y en anuncios externos guardados en la base de datos de WeCar. Úsala siempre que el usuario pida buscar, recomendar o explorar autos.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
@@ -305,7 +305,7 @@ class WeCarAssistantTools
         $localTotal = (clone $localQuery)->count();
         $localCars = $localQuery->limit(6)->get()->map(fn (Car $car) => $this->formatLocalCar($car))->all();
 
-        $externalResult = $this->externalCache->searchListings($filters, 6, 0);
+        $externalResult = $this->externalCache->searchListings($filters, 6, 0, true);
         $externalTotal = $externalResult['total'];
         $externalCars = array_map(fn (array $car) => $this->formatExternalCar($car), $externalResult['results']);
 
@@ -399,6 +399,13 @@ class WeCarAssistantTools
             ->where('slug', $slug)
             ->orWhere('external_id', $slug)
             ->first();
+
+        if ($external?->isStale()) {
+            return ['modelPayload' => [
+                'found' => false,
+                'message' => 'El anuncio externo ya no tiene una actualización reciente en la base de datos.',
+            ]];
+        }
 
         if ($external !== null) {
             $presented = ExternalListingPresenter::car($external);
