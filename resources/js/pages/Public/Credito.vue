@@ -197,7 +197,7 @@ const benefits = [
 
         <div class="mx-auto max-w-4xl text-center text-white">
             <p class="text-xs font-bold tracking-wider text-primary sm:text-sm">Créditos automotrices</p>
-            <h1 class="page-title text-shadow-hero-soft mt-2 text-white">Tu auto, tu plan.</h1>
+            <h1 class="page-title text-shadow-hero-soft mt-2 text-white">WeCar Crédito</h1>
             <p class="page-subtitle mt-4 text-white/90">
                 Aprobación rápida, mensualidades a tu medida y el mejor financiamiento para ti.
             </p>
@@ -335,7 +335,7 @@ const benefits = [
             <div class="text-center">
                 <h2 class="section-title text-secondary">Beneficios del <span class="text-primary">crédito de auto</span></h2>
                 <p class="section-subtitle mt-3 font-semibold text-muted-foreground">
-                    Más de <span class="font-black text-secondary">20 bancos</span> y <span class="font-black text-secondary">30 financieras</span> afiliados
+                    Más de <span class="font-black text-secondary">50 bancos y financieras</span> en México
                 </p>
             </div>
             <div class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

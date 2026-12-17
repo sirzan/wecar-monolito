@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Download, X } from '@lucide/vue';
 import { useInstallPrompt } from '@/composables/useInstallPrompt';
 
-const { canInstall, install: promptInstall } = useInstallPrompt();
+const { canInstall, isStandalone, needsInstructions, instructions, install: promptInstall } = useInstallPrompt();
 
 const visible = ref(false);
 let timeout: ReturnType<typeof setTimeout> | null = null;
@@ -21,7 +21,7 @@ const schedule = () => {
     if (timeout) clearTimeout(timeout);
 
     timeout = setTimeout(() => {
-        if (canInstall.value && cooldownPassed()) {
+        if (!isStandalone.value && (canInstall.value || needsInstructions.value) && cooldownPassed()) {
             visible.value = true;
         }
     }, 12000);
@@ -57,7 +57,7 @@ onBeforeUnmount(() => {
 
 <template>
     <div
-        v-if="visible && canInstall"
+        v-if="visible && !isStandalone && (canInstall || needsInstructions)"
         class="bottom-offset animate-slide-up fixed left-4 z-40 w-[min(320px,calc(100vw-2rem))] rounded-2xl border border-border bg-card p-4 shadow-elegant"
     >
         <button
@@ -72,7 +72,7 @@ onBeforeUnmount(() => {
         <div class="flex items-start gap-3">
             <img src="/web-app-manifest-192x192.png" alt="Wecar" class="h-11 w-11 rounded-xl" />
             <div class="min-w-0">
-                <p class="text-sm font-black text-secondary">Instala Wecar en tu celular</p>
+                <p class="text-sm font-black text-secondary">Instala Wecar en tu dispositivo</p>
                 <p class="mt-1 text-xs text-muted-foreground">
                     Accede más rápido y recibe avisos de tus autos y trámites.
                 </p>
@@ -80,11 +80,15 @@ onBeforeUnmount(() => {
         </div>
 
         <button
+            v-if="canInstall"
             type="button"
             class="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary px-4 py-2 text-xs font-bold text-primary-foreground"
             @click="install"
         >
             <Download class="h-4 w-4" /> Instalar app
         </button>
+        <p v-else class="mt-3 rounded-xl bg-muted px-3 py-2 text-[11px] font-medium leading-relaxed text-secondary">
+            {{ instructions }}
+        </p>
     </div>
 </template>

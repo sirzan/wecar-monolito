@@ -16,6 +16,9 @@ const favorites = useFavoritesStore();
 const links = [
     { href: '/comprar', label: 'Catálogo' },
     { href: '/credito', label: 'Créditos' },
+    { href: '/garantia', label: 'Garantía' },
+    { href: '/certificaciones', label: 'Certificaciones' },
+    { href: 'https://motorevs.com.mx/', label: 'Cuida tu auto', external: true },
 ];
 
 const isActive = (href: string) => page.url.startsWith(href);
@@ -67,6 +70,34 @@ onMounted(() => void favorites.bootstrap());
                 >
                     <Landmark class="h-3.5 w-3.5" /> Créditos
                 </Button>
+                <Button
+                    as="a"
+                    href="/garantia"
+                    variant="secondary"
+                    size="pill"
+                    class="whitespace-nowrap text-[13.2px]"
+                    :class="isActive('/garantia') ? 'ring-2 ring-primary/30' : ''"
+                >
+                    Garantía
+                </Button>
+                <Button
+                    as="a"
+                    href="/certificaciones"
+                    variant="secondary"
+                    size="pill"
+                    class="whitespace-nowrap text-[13.2px]"
+                    :class="isActive('/certificaciones') ? 'ring-2 ring-primary/30' : ''"
+                >
+                    Certificaciones
+                </Button>
+                <a
+                    href="https://motorevs.com.mx/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex h-10 items-center justify-center rounded-full bg-secondary px-5 text-[13.2px] font-medium whitespace-nowrap text-secondary-foreground transition-colors hover:bg-secondary/80"
+                >
+                    Cuida tu auto
+                </a>
 
                 <template v-if="page.props.auth.user">
                     <Button as="a" href="/vende" variant="secondary" size="pill" class="gap-1.5 whitespace-nowrap text-[13.2px]">
@@ -119,7 +150,18 @@ onMounted(() => void favorites.bootstrap());
         <div v-if="open" class="border-t border-border/60 bg-background lg:hidden">
             <div class="mx-auto flex max-w-7xl flex-col gap-1 px-6 py-4">
                 <template v-for="link in links" :key="link.href">
+                    <a
+                        v-if="link.external"
+                        :href="link.href"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-2 rounded-xl px-3 py-2.5 text-[15.4px] font-semibold text-muted-foreground hover:bg-accent/60"
+                        @click="open = false"
+                    >
+                        {{ link.label }}
+                    </a>
                     <Link
+                        v-else
                         :href="link.href"
                         class="inline-flex items-center gap-2 rounded-xl px-3 py-2.5 text-[15.4px] font-semibold"
                         :class="isActive(link.href) ? 'bg-accent text-primary' : 'text-muted-foreground hover:bg-accent/60'"

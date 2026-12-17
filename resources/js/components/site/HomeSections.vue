@@ -167,7 +167,7 @@ const beneficios = [
     {
         icon: Wallet,
         title: 'Crédito disponible',
-        desc: 'Más de 35 bancos y financieras afiliados para financiar tu vehículo.',
+        desc: 'Más de 50 bancos y financieras en México para financiar tu vehículo.',
     },
 ];
 
@@ -477,8 +477,9 @@ onUnmounted(() => {
     <!-- ───────────────────────── 4. Marcas aliadas (marquee continuo) ───────────────────────── -->
     <section class="border-t border-border bg-muted/20 py-9 px-4 sm:py-12 sm:px-6 overflow-hidden">
         <div class="mx-auto max-w-7xl text-center">
-            <h2 class="text-sm font-black leading-tight text-secondary whitespace-nowrap sm:text-lg md:text-2xl">
-                El buscador inteligente No. 1 de <span class="text-primary">México</span>
+            <h2 class="text-sm font-black leading-tight text-secondary sm:text-lg md:text-2xl">
+                <span class="block">El buscador inteligente</span>
+                <span class="block text-primary">No. 1 de México</span>
             </h2>
         </div>
 

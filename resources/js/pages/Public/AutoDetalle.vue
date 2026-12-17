@@ -303,7 +303,7 @@ const whatsappUrl = computed(() => {
     const phone = digits.length === 10 ? `52${digits}` : digits;
     const text = isExternal.value && props.external
         ? `Hola, vi este auto externo "${props.car.title}" publicado en ${props.external.sourceName} y quiero más información. Anuncio: ${props.external.sourceUrl}`
-        : `Hola, me interesa el auto ${props.car.title} con precio de ${formatPrice(props.car.price)} que vi en WeCar: ${props.seo.canonical}`;
+        : `Hola, vi tu ${props.car.title} en wecar.mx y quiero más información`;
 
     return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 });
@@ -402,9 +402,8 @@ const jsonLd = computed(() => [
             </Link>
         </div>
 
-        <div class="mt-6 grid gap-8 lg:grid-cols-[1.4fr_1fr]">
-            <!-- ════════════ COLUMNA IZQUIERDA ════════════ -->
-            <div>
+        <div class="mt-6 grid gap-8 lg:grid-cols-[1.4fr_1fr] lg:items-start">
+            <div class="lg:col-start-1 lg:row-start-1">
                 <!-- Galería principal -->
                 <div class="relative overflow-hidden rounded-3xl border border-border bg-card shadow-soft">
                     <img
@@ -494,66 +493,9 @@ const jsonLd = computed(() => [
                         </div>
                     </div>
                 </section>
-
-                <!-- Descripción -->
-                <section class="mt-6 rounded-3xl border border-border bg-card p-6 shadow-soft">
-                    <h2 class="font-black text-secondary text-lg">Descripción del vehículo</h2>
-                    <div class="mt-3 text-sm leading-relaxed text-secondary/90">
-                        <p v-if="car.description" :class="showFullDescription ? '' : 'line-clamp-4'" class="whitespace-pre-line">
-                            {{ car.description }}
-                        </p>
-                        <p v-else class="text-muted-foreground">
-                            El vendedor no ha añadido una descripción adicional para este vehículo.
-                        </p>
-                    </div>
-                    <button
-                        v-if="car.description && car.description.length > 200"
-                        type="button"
-                        class="mt-3 text-xs font-bold text-primary hover:underline"
-                        @click="showFullDescription = !showFullDescription"
-                    >
-                        {{ showFullDescription ? 'Ver menos' : 'Ver descripción completa >' }}
-                    </button>
-                </section>
-
-                <div v-if="car.accepts_trade" class="mt-3 flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2">
-                    <Repeat class="h-3.5 w-3.5 shrink-0 text-primary" />
-                    <p class="min-w-0 truncate text-xs text-secondary">
-                        <strong class="font-black">Acepta cambios:</strong>
-                        {{ car.trade_preference?.trim() || 'a convenir con el vendedor.' }}
-                    </p>
-                </div>
-
-                <div class="mt-3 grid grid-cols-1 gap-4">
-                    <section v-if="!isExternal" class="rounded-3xl border border-border bg-accent/40 p-5 shadow-soft">
-                        <h2 class="text-base font-black text-secondary">¿Por qué comprar con WeCar?</h2>
-                        <ul class="mt-4 space-y-3">
-                            <li v-for="item in whyBuy" :key="item.title" class="flex items-start gap-2.5">
-                                <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-card text-primary shadow-soft">
-                                    <component :is="item.icon" class="h-4 w-4" />
-                                </span>
-                                <div class="min-w-0">
-                                    <p class="text-xs font-black text-secondary">{{ item.title }}</p>
-                                    <p class="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{{ item.desc }}</p>
-                                </div>
-                            </li>
-                        </ul>
-                    </section>
-
-                    <section class="rounded-3xl border border-border bg-card p-5 shadow-soft">
-                        <h2 class="text-base font-black text-secondary">Consejos de seguridad</h2>
-                        <ul class="mt-4 space-y-2.5">
-                            <li v-for="tip in safetyTips" :key="tip" class="flex items-start gap-2 text-[11px] leading-relaxed text-secondary/90">
-                                <AlertCircle class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                                <span>{{ tip }}</span>
-                            </li>
-                        </ul>
-                    </section>
-                </div>
             </div>
 
-            <!-- ════════════ COLUMNA DERECHA (CARD PRINCIPAL) ════════════ -->
-            <aside class="space-y-6">
+            <aside class="space-y-6 lg:col-start-2 lg:row-start-1 lg:row-span-2">
                 <div class="rounded-3xl border border-border bg-card p-6 shadow-soft">
                     <!-- Tiempo publicado -->
                     <p class="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
@@ -799,6 +741,37 @@ const jsonLd = computed(() => [
                     </div>
                 </div>
             </aside>
+
+            <div class="lg:col-start-1 lg:row-start-2 lg:-mt-8">
+                <!-- Descripción -->
+                <section class="mt-6 rounded-3xl border border-border bg-card p-6 shadow-soft">
+                    <h2 class="font-black text-secondary text-lg">Descripción del vehículo</h2>
+                    <div class="mt-3 text-sm leading-relaxed text-secondary/90">
+                        <p v-if="car.description" :class="showFullDescription ? '' : 'line-clamp-4'" class="whitespace-pre-line">
+                            {{ car.description }}
+                        </p>
+                        <p v-else class="text-muted-foreground">
+                            El vendedor no ha añadido una descripción adicional para este vehículo.
+                        </p>
+                    </div>
+                    <button
+                        v-if="car.description && car.description.length > 200"
+                        type="button"
+                        class="mt-3 text-xs font-bold text-primary hover:underline"
+                        @click="showFullDescription = !showFullDescription"
+                    >
+                        {{ showFullDescription ? 'Ver menos' : 'Ver descripción completa >' }}
+                    </button>
+                </section>
+
+                <div v-if="car.accepts_trade" class="mt-3 flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2">
+                    <Repeat class="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <p class="min-w-0 truncate text-xs text-secondary">
+                        <strong class="font-black">Acepta cambios:</strong>
+                        {{ car.trade_preference?.trim() || 'a convenir con el vendedor.' }}
+                    </p>
+                </div>
+            </div>
         </div>
 
         <!-- ════════════ AUTOS SIMILARES ════════════ -->
@@ -821,12 +794,39 @@ const jsonLd = computed(() => [
                     v-for="sim in similar.slice(0, 10)"
                     :key="sim.id"
                     data-similar-card
-                    class="w-[68%] shrink-0 snap-start sm:w-[38%] lg:w-[calc((100%-4rem)/5)]"
+                    class="w-full shrink-0 snap-start sm:w-[38%] lg:w-[calc((100%-4rem)/5)]"
                 >
                     <CarCard :car="sim" />
                 </div>
             </div>
         </section>
+
+                <div class="mt-3 grid grid-cols-1 gap-4">
+                    <section v-if="!isExternal" class="rounded-3xl border border-border bg-accent/40 p-5 shadow-soft">
+                        <h2 class="text-base font-black text-secondary">¿Por qué comprar con garantía WeCar?</h2>
+                        <ul class="mt-4 space-y-3">
+                            <li v-for="item in whyBuy" :key="item.title" class="flex items-start gap-2.5">
+                                <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-card text-primary shadow-soft">
+                                    <component :is="item.icon" class="h-4 w-4" />
+                                </span>
+                                <div class="min-w-0">
+                                    <p class="text-xs font-black text-secondary">{{ item.title }}</p>
+                                    <p class="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{{ item.desc }}</p>
+                                </div>
+                            </li>
+                        </ul>
+                    </section>
+
+                    <section class="rounded-3xl border border-border bg-card p-5 shadow-soft">
+                        <h2 class="text-base font-black text-secondary">Consejos de seguridad</h2>
+                        <ul class="mt-4 space-y-2.5">
+                            <li v-for="tip in safetyTips" :key="tip" class="flex items-start gap-2 text-[11px] leading-relaxed text-secondary/90">
+                                <AlertCircle class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                                <span>{{ tip }}</span>
+                            </li>
+                        </ul>
+                    </section>
+                </div>
 
         <!-- ════════════ LIGHTBOX MODAL ════════════ -->
         <div

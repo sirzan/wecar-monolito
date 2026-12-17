@@ -264,7 +264,7 @@ const faqJsonLd = {
 
                 <div class="mt-8 flex flex-wrap gap-4">
                     <Button as="a" href="#cotizador" variant="hero" size="lg" class="shadow-elegant">
-                        Simula el costo del servicio
+                        Cotiza ahora
                     </Button>
                     <Button as="a" href="/comprar" variant="outline" size="lg">
                         Ver autos verificados

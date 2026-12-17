@@ -1105,6 +1105,9 @@ const clear = () => {
                             placeholder=""
                             class="h-9 w-full min-w-0 bg-transparent text-[13px] text-secondary outline-none sm:h-10 sm:text-sm"
                             @focus="searchFocused = true"
+                            @focusin="searchFocused = true"
+                            @click="searchFocused = true"
+                            @input="searchFocused = true"
                         />
                         <TypingPlaceholder
                             v-if="!form.q"
@@ -1148,7 +1151,7 @@ const clear = () => {
 
                 <div
                     v-if="searchFocused && (form.q.trim().length > 0 || searchHistory.length > 0)"
-                    class="absolute left-0 right-0 top-full z-30 mt-2 overflow-hidden rounded-2xl border border-border bg-card p-1.5 shadow-elegant"
+                    class="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-2xl border border-border bg-card p-1.5 shadow-elegant"
                 >
                     <template v-if="form.q.trim().length < 2 && searchHistory.length">
                         <p class="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Búsquedas recientes</p>
@@ -1188,34 +1191,16 @@ const clear = () => {
 
             <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <p class="text-xs text-muted-foreground sm:text-sm">
-                    <template v-if="cars.meta.total > 0 && storedExternalTotal > 0">
-                        {{ combinedResultsTotal.toLocaleString('es-MX') }} autos encontrados
-                        ({{ cars.meta.total.toLocaleString('es-MX') }} en WeCar · {{
-                            storedExternalTotal.toLocaleString('es-MX') }} en otras plataformas)
-                    </template>
-                    <template v-else-if="cars.meta.total > 0">
-                        {{ cars.meta.total.toLocaleString('es-MX') }}
-                        <template v-if="cars.meta.total === 1">auto encontrado</template>
+                    <template v-if="combinedResultsTotal > 0">
+                        {{ combinedResultsTotal.toLocaleString('es-MX') }}
+                        <template v-if="combinedResultsTotal === 1">auto encontrado</template>
                         <template v-else>autos encontrados</template>
-                    </template>
-                    <template v-else-if="storedExternalTotal > 0">
-                        {{ storedExternalTotal.toLocaleString('es-MX') }}
-                        <template v-if="storedExternalTotal === 1">auto encontrado</template>
-                        <template v-else>autos encontrados</template>
-                        en otras plataformas
                     </template>
                     <template v-else-if="!pendingSearch && !externalFallbackPending && !externalSearch.loading.value">
-                        Sin resultados en el catálogo
+                        Sin resultados
                     </template>
                 </p>
                 <div class="flex items-center gap-2">
-                    <Button variant="outline" size="sm" class="gap-1.5 rounded-full"
-                        :disabled="externalSearch.loading.value" @click="runExternalSearch()">
-                        <LoaderCircle v-if="externalSearch.loading.value" class="h-4 w-4 animate-spin" />
-                        <Globe v-else class="h-4 w-4" />
-                        <template v-if="externalSearch.loading.value">Buscando en otras plataformas…</template>
-                        <template v-else>Buscar en otras plataformas</template>
-                    </Button>
                     <span v-if="filtering"
                         class="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
                         <LoaderCircle class="h-3.5 w-3.5 animate-spin" /> Actualizando…
@@ -1298,12 +1283,6 @@ const clear = () => {
                         búsqueda.
                     </p>
                     <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
-                        <Button class="gap-1.5 rounded-full" :disabled="externalSearch.loading.value"
-                            @click="runExternalSearch()">
-                            <LoaderCircle v-if="externalSearch.loading.value" class="h-4 w-4 animate-spin" />
-                            <Globe v-else class="h-4 w-4" />
-                            {{ externalSearch.loading.value ? 'Buscando…' : 'Buscar en otras plataformas' }}
-                        </Button>
                         <Button variant="outline" class="rounded-full" @click="clear">Limpiar filtros</Button>
                     </div>
                 </div>

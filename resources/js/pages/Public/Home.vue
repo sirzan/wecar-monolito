@@ -181,7 +181,7 @@ const jsonLd = [
                 <div
                     class="grid min-w-0 grid-cols-2 gap-x-2.5 gap-y-0.5 text-[13px] font-semibold text-secondary-foreground/80 sm:text-sm lg:mx-auto lg:grid-cols-[max-content_max-content] lg:gap-x-6">
                     <span
-                        v-for="text in ['+35 bancos y financieras', 'Desde 10% de enganche', 'Trámite 100% digital', 'Aprobación de 24 a 48 hrs']"
+                        v-for="text in ['+50 bancos y financieras', 'Desde 10% de enganche', 'Trámite 100% digital', 'Aprobación de 24 a 48 hrs']"
                         :key="text" class="flex min-w-0 items-center gap-1.5">
                         <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
                         <span class="truncate">{{ text }}</span>
@@ -200,11 +200,11 @@ const jsonLd = [
     </section>
 
     <!-- 3. Catálogo destacado (Primera mitad) -->
-    <section v-if="firstHalfCars.length" class="mx-auto max-w-7xl px-4 pt-14 pb-5 sm:px-6">
+    <section v-if="firstHalfCars.length" class="mx-auto max-w-7xl px-4 pt-8 pb-5 sm:px-6 sm:pt-14">
         <div class="flex items-end justify-between gap-4">
             <div>
                 <p class="text-xs font-bold uppercase tracking-wider text-primary">Catálogo</p>
-                <h2 class="section-title mt-2 text-secondary">Los más buscados, al mejor precio</h2>
+                <h2 class="mt-1 whitespace-nowrap text-lg font-black leading-tight text-secondary sm:section-title sm:mt-2 sm:text-2xl">Los más buscados, al mejor precio</h2>
             </div>
             <Link href="/comprar" class="hidden text-sm font-semibold text-primary hover:underline sm:block">Ver todos
                 los autos</Link>
@@ -216,7 +216,7 @@ const jsonLd = [
             </template>
         </div>
         <div v-if="!secondHalfCars.length" class="mt-8 flex justify-center sm:hidden">
-            <Button as="a" href="/comprar" variant="outline" class="w-full rounded-full">Ver todos los autos</Button>
+            <Button as="a" href="/comprar" variant="hero" class="w-full rounded-full">Ver todos los autos</Button>
         </div>
     </section>
 
@@ -241,7 +241,7 @@ const jsonLd = [
             </template>
         </div>
         <div class="mt-8 flex justify-center sm:hidden">
-            <Button as="a" href="/comprar" variant="outline" class="w-full rounded-full">Ver todos los autos</Button>
+            <Button as="a" href="/comprar" variant="hero" class="w-full rounded-full">Ver todos los autos</Button>
         </div>
     </section>
 

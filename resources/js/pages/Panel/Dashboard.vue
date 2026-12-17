@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
-import { Building2, Check, CreditCard, Plus, Sparkles } from '@lucide/vue';
+import { Building2, Check, CreditCard, Crown, Plus, ShieldCheck, Sparkles } from '@lucide/vue';
 import PanelLayout from '@/layouts/PanelLayout.vue';
 import Button from '@/components/ui/Button.vue';
 
@@ -18,6 +18,53 @@ defineProps<{
     plans: { id: string; key_name: string; name: string; price: number; duration: string; max_cars: number; highlight: boolean; features: string[] }[];
 }>();
 
+const promos = [
+    {
+        badge: 'Publicación ágil',
+        icon: Sparkles,
+        title: '¿Listo para vender tu auto al mejor precio?',
+        text: 'Publica en menos de 2 minutos. Consulta el valor referencial de Libro Azul y recibe prospectos precalificados.',
+        cta: 'Publicar auto',
+        href: '/vende',
+        secondary: { label: 'Mis trámites de crédito', href: '/panel/tramites' },
+    },
+    {
+        badge: 'Membresía inteligente',
+        icon: Crown,
+        title: 'Busca en más plataformas sin límites',
+        desc: '',
+        text: 'Accede a búsquedas externas ilimitadas, tokens preferenciales y alertas de nuevos anuncios para encontrar tu auto ideal.',
+        cta: 'Ver membresía',
+        href: '/panel/membresia',
+        secondary: { label: 'Comparar planes', href: '/panel/membresia' },
+    },
+    {
+        badge: 'Membresía WeCar',
+        icon: ShieldCheck,
+        title: 'Financia tu próximo auto con mejores condiciones',
+        text: 'Cotiza con más de 50 bancos y financieras desde tu panel y da seguimiento a tu solicitud en un solo lugar.',
+        cta: 'Conocer membresía',
+        href: '/panel/membresia',
+        secondary: { label: 'Mis trámites', href: '/panel/tramites' },
+    },
+];
+
+const promoIndex = ref(0);
+const promoPaused = ref(false);
+let promoTimer: ReturnType<typeof setInterval> | null = null;
+
+onMounted(() => {
+    promoTimer = setInterval(() => {
+        if (!promoPaused.value) {
+            promoIndex.value = (promoIndex.value + 1) % promos.length;
+        }
+    }, 5000);
+});
+
+onBeforeUnmount(() => {
+    if (promoTimer) clearInterval(promoTimer);
+});
+
 const formatPrice = (value: number) =>
     new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(value);
 </script>
@@ -29,23 +76,42 @@ const formatPrice = (value: number) =>
             <p class="mt-1 text-sm text-muted-foreground">Administra tus publicaciones de vehículos, agencias y solicitudes de crédito.</p>
         </div>
 
-        <!-- Banner de acceso rápido / Acción principal -->
-        <div class="relative overflow-hidden rounded-3xl bg-secondary p-6 text-secondary-foreground shadow-lg sm:p-8">
+        <!-- Carrusel de promociones -->
+        <div
+            class="relative overflow-hidden rounded-3xl bg-secondary p-6 text-secondary-foreground shadow-lg sm:p-8"
+            @mouseenter="promoPaused = true"
+            @mouseleave="promoPaused = false"
+        >
             <div class="relative z-10 max-w-xl">
                 <span class="inline-flex items-center gap-1.5 rounded-full bg-primary/20 px-3 py-1 text-xs font-bold text-primary">
-                    <Sparkles class="h-3.5 w-3.5" /> Publicación ágil
+                    <component :is="promos[promoIndex].icon" class="h-3.5 w-3.5" /> {{ promos[promoIndex].badge }}
                 </span>
-                <h2 class="mt-3 text-xl font-black sm:text-2xl">¿Listo para vender tu auto al mejor precio?</h2>
+                <h2 class="mt-3 text-xl font-black sm:text-2xl">{{ promos[promoIndex].title }}</h2>
                 <p class="mt-2 text-sm text-secondary-foreground/80">
-                    Publica en menos de 2 minutos. Consulta el valor referencial de Libro Azul y recibe prospectos precalificados.
+                    {{ promos[promoIndex].text }}
                 </p>
                 <div class="mt-5 flex flex-wrap gap-3">
-                    <Button as="a" href="/vende" variant="hero" class="gap-2">
-                        <Plus class="h-4 w-4" /> Publicar auto
+                    <Button as="a" :href="promos[promoIndex].href" variant="hero" class="gap-2">
+                        <Plus v-if="promoIndex === 0" class="h-4 w-4" />
+                        <Crown v-else-if="promoIndex === 1" class="h-4 w-4" />
+                        <ShieldCheck v-else class="h-4 w-4" />
+                        {{ promos[promoIndex].cta }}
                     </Button>
-                    <Button as="a" href="/panel/tramites" variant="white" class="gap-2">
-                        <CreditCard class="h-4 w-4" /> Mis trámites de crédito
+                    <Button as="a" :href="promos[promoIndex].secondary.href" variant="white" class="gap-2">
+                        <CreditCard class="h-4 w-4" /> {{ promos[promoIndex].secondary.label }}
                     </Button>
+                </div>
+
+                <div class="mt-5 flex items-center gap-1.5">
+                    <button
+                        v-for="(_, index) in promos"
+                        :key="index"
+                        type="button"
+                        :aria-label="`Ir a la promoción ${index + 1}`"
+                        class="h-1.5 rounded-full transition-all"
+                        :class="index === promoIndex ? 'w-6 bg-primary' : 'w-2.5 bg-white/30 hover:bg-white/50'"
+                        @click="promoIndex = index"
+                    />
                 </div>
             </div>
             <div class="pointer-events-none absolute -bottom-10 -right-10 h-64 w-64 rounded-full bg-primary/20 blur-3xl" />

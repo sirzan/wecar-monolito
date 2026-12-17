@@ -24,9 +24,10 @@ const chooseVariant = (): 'verify' | 'app' | 'discounts' | null => {
     if (user && !user.email_verified_at) return 'verify';
 
     const isMobile = window.matchMedia('(max-width: 767px)').matches;
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches;
 
-    if (isMobile && !isStandalone) return 'app';
+    if (isMobile && !installPrompt.isStandalone.value && (installPrompt.canInstall.value || installPrompt.needsInstructions.value)) {
+        return 'app';
+    }
 
     return 'discounts';
 };
@@ -109,9 +110,12 @@ const title = computed(() => {
                         Instala la app para recibir notificaciones y buscar autos más rápido.
                     </p>
                     <div class="mt-5 grid gap-2">
-                        <Button variant="hero" class="w-full gap-2 rounded-full" @click="installApp">
+                        <Button v-if="installPrompt.canInstall.value" variant="hero" class="w-full gap-2 rounded-full" @click="installApp">
                             <BellRing class="h-4 w-4" /> Descargar app
                         </Button>
+                        <p v-else class="rounded-xl bg-muted px-3 py-2 text-xs font-medium leading-relaxed text-secondary">
+                            {{ installPrompt.instructions.value }}
+                        </p>
                         <button type="button" class="text-xs font-semibold text-muted-foreground hover:underline" @click="close">Más tarde</button>
                     </div>
                 </template>
@@ -121,8 +125,8 @@ const title = computed(() => {
                         Aprovecha descuentos en membresías y tokens para buscar en más plataformas y financiar tu próximo auto.
                     </p>
                     <div class="mt-5 grid gap-2">
-                        <Link href="/credito" class="inline-flex h-10 w-full items-center justify-center rounded-full bg-gradient-primary text-sm font-bold text-primary-foreground shadow-soft" @click="close">
-                            Ver opciones
+                        <Link href="/panel/membresia" class="inline-flex h-10 w-full items-center justify-center rounded-full bg-gradient-primary text-sm font-bold text-primary-foreground shadow-soft" @click="close">
+                            Ver planes
                         </Link>
                         <button type="button" class="text-xs font-semibold text-muted-foreground hover:underline" @click="close">Más tarde</button>
                     </div>

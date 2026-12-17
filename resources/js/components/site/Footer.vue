@@ -50,7 +50,7 @@ const footer = computed(() => page.props.site?.footer ?? {});
             <div>
                 <h4 class="text-sm font-bold text-primary">Explora</h4>
                 <ul class="mt-4 space-y-2 text-sm text-secondary-foreground/80">
-                    <li><Link href="/comprar" class="hover:text-primary">Comprar auto</Link></li>
+                    <li><Link href="/comprar" class="hover:text-primary">Catálogo</Link></li>
                     <li><Link href="/vende" class="hover:text-primary">Vende tu auto</Link></li>
                     <li><Link href="/credito" class="hover:text-primary">Solicitar créditos</Link></li>
                     <li><Link href="/garantia" class="hover:text-primary">Garantía</Link></li>

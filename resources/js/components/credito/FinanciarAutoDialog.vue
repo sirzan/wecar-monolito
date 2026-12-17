@@ -12,6 +12,7 @@ import {
     ExternalLink,
     FileText,
     Loader2,
+    Menu,
     ShieldCheck,
     Sparkles,
     Upload,
@@ -98,6 +99,7 @@ const accountCompleted = ref(false);
 const profileLoadedFromAccount = ref(false);
 const editingVehicle = ref(false);
 const documentsOpen = ref(true);
+const statementsOpen = ref(false);
 const loginPromptOpen = ref(false);
 const fieldErrors = ref<Record<string, string>>({});
 const isHydrating = ref(false);
@@ -355,6 +357,9 @@ const approvedVisibleCount = computed(() => visibleOffers.value.filter((offer) =
 const recommendedSlug = computed(() => visibleOffers.value.find((offer) => offer.califica)?.slug ?? null);
 const savedDocumentsCount = computed(() =>
     DOC_SLOTS.filter((slot) => documents[slot].saved).length,
+);
+const statementsSavedCount = computed(() =>
+    (['estado_cuenta_1', 'estado_cuenta_2', 'estado_cuenta_3'] as DocSlot[]).filter((slot) => documents[slot].saved).length,
 );
 const documentProgress = computed(() => (accountCompleted.value ? 1 : 0) + savedDocumentsCount.value);
 const summaryRate = computed(() => Number(selectedOffer.value?.tasaEstimadaAnual ?? 12.5));
@@ -1671,7 +1676,7 @@ const submit = async () => {
                                         <p class="mt-1 text-xs text-muted-foreground">Llena tu solicitud y sube tus documentos en PDF.</p>
                                     </div>
                                     <div class="flex items-center gap-3">
-                                        <span class="rounded-full bg-muted px-2.5 py-1 text-xs font-bold text-secondary">{{ documentProgress }}/4</span>
+                                        <span class="rounded-full bg-muted px-2.5 py-1 text-xs font-bold text-secondary">{{ documentProgress }}/6</span>
                                         <ChevronDown class="h-4 w-4 text-muted-foreground transition-transform" :class="documentsOpen ? 'rotate-180' : ''" />
                                     </div>
                                 </button>
@@ -1699,7 +1704,7 @@ const submit = async () => {
                                         </button>
                                     </div>
 
-                                    <div v-for="slot in DOC_SLOTS" :key="slot" class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
+                                    <div v-for="slot in (['ine', 'domicilio'] as DocSlot[])" :key="slot" class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
                                         <div class="flex items-start gap-3">
                                             <span class="grid h-10 w-10 shrink-0 place-items-center rounded-full" :class="documents[slot].saved ? 'bg-emerald-500/10 text-emerald-600' : 'bg-primary/10 text-primary'">
                                                 <CheckCircle2 v-if="documents[slot].saved" class="h-5 w-5" />
@@ -1720,6 +1725,57 @@ const submit = async () => {
                                                 {{ documents[slot].saved ? 'Cambiar' : 'Subir' }}
                                                 <input type="file" accept="application/pdf" class="hidden" @change="uploadDocument(slot, $event)" />
                                             </label>
+                                        </div>
+                                    </div>
+
+                                    <!-- Estados de cuenta (3 meses) con menú desplegable -->
+                                    <div class="overflow-hidden rounded-2xl border border-border bg-card">
+                                        <button
+                                            type="button"
+                                            class="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-accent/40"
+                                            :aria-expanded="statementsOpen"
+                                            @click="statementsOpen = !statementsOpen"
+                                        >
+                                            <div class="flex items-start gap-3">
+                                                <span class="grid h-10 w-10 shrink-0 place-items-center rounded-full" :class="statementsSavedCount === 3 ? 'bg-emerald-500/10 text-emerald-600' : 'bg-primary/10 text-primary'">
+                                                    <CheckCircle2 v-if="statementsSavedCount === 3" class="h-5 w-5" />
+                                                    <Menu v-else class="h-5 w-5" />
+                                                </span>
+                                                <div>
+                                                    <p class="text-sm font-bold text-secondary">Estados de cuenta (últimos 3 meses)</p>
+                                                    <p class="mt-0.5 text-xs text-muted-foreground">Sube los 3 meses de estados de cuenta o comprobantes de ingresos.</p>
+                                                </div>
+                                            </div>
+                                            <div class="flex items-center gap-2">
+                                                <span class="rounded-full bg-muted px-2.5 py-1 text-[10px] font-bold text-secondary">{{ statementsSavedCount }}/3</span>
+                                                <ChevronDown class="h-4 w-4 text-muted-foreground transition-transform" :class="statementsOpen ? 'rotate-180' : ''" />
+                                            </div>
+                                        </button>
+
+                                        <div v-show="statementsOpen" class="space-y-3 border-t border-border bg-background p-3 sm:p-4">
+                                            <div v-for="slot in (['estado_cuenta_1', 'estado_cuenta_2', 'estado_cuenta_3'] as DocSlot[])" :key="slot" class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
+                                                <div class="flex items-start gap-3">
+                                                    <span class="grid h-10 w-10 shrink-0 place-items-center rounded-full" :class="documents[slot].saved ? 'bg-emerald-500/10 text-emerald-600' : 'bg-primary/10 text-primary'">
+                                                        <CheckCircle2 v-if="documents[slot].saved" class="h-5 w-5" />
+                                                        <Upload v-else class="h-5 w-5" />
+                                                    </span>
+                                                    <div>
+                                                        <p class="text-sm font-bold text-secondary">{{ docLabels[slot] }}</p>
+                                                        <p class="mt-0.5 text-xs text-muted-foreground">{{ documents[slot].name || 'Selecciona un PDF · máx. 5 MB' }}</p>
+                                                        <p v-if="documents[slot].error" class="mt-1 text-[11px] font-semibold text-destructive">{{ documents[slot].error }}</p>
+                                                    </div>
+                                                </div>
+                                                <div class="flex items-center gap-2">
+                                                    <span class="rounded-full px-2.5 py-1 text-[10px] font-bold uppercase" :class="documents[slot].saved ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'">
+                                                        {{ documents[slot].saved ? 'Listo' : 'Pendiente' }}
+                                                    </span>
+                                                    <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-primary/40 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/10">
+                                                        <Upload class="h-3.5 w-3.5" />
+                                                        {{ documents[slot].saved ? 'Cambiar' : 'Subir' }}
+                                                        <input type="file" accept="application/pdf" class="hidden" @change="uploadDocument(slot, $event)" />
+                                                    </label>
+                                                </div>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>

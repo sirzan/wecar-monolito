@@ -149,10 +149,10 @@ const openDetail = (event: MouseEvent) => {
                 </p>
             </div>
 
-            <div class="mt-auto flex w-full flex-col gap-1.5 pt-1.5 sm:pt-3">
+            <div class="mt-auto flex w-full items-center gap-1.5 pt-1.5 sm:gap-2 sm:pt-3">
                 <button
                     type="button"
-                    class="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-full border px-3 text-[11px] font-bold transition-all sm:h-9 sm:text-xs"
+                    class="inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-full border px-2 text-[10px] font-bold transition-all sm:h-10 sm:gap-2 sm:px-3 sm:text-xs"
                     :class="cn(
                         compared
                             ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90'
@@ -160,8 +160,8 @@ const openDetail = (event: MouseEvent) => {
                     )"
                     @click="toggleCompare"
                 >
-                    <GitCompare class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                    {{ compared ? 'Quitar del comparador' : 'Comparar auto' }}
+                    <GitCompare class="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                    {{ compared ? 'Quitar' : 'Comparar' }}
                 </button>
                 <Button
                     as="a"
@@ -169,16 +169,15 @@ const openDetail = (event: MouseEvent) => {
                     :target="car.sourceUrl ? '_blank' : undefined"
                     :rel="car.sourceUrl ? 'noopener noreferrer' : undefined"
                     variant="outline"
-                    class="h-8 w-full gap-1.5 rounded-full border-border px-3 text-[11px] font-bold text-secondary sm:h-9 sm:text-xs"
-                    title="Ver anuncio"
-                    aria-label="Ver anuncio"
+                    class="h-8 shrink-0 gap-1 rounded-full border-border px-2 text-[10px] font-bold text-secondary sm:h-10 sm:gap-1.5 sm:px-3 sm:text-xs"
+                    title="Contactar"
+                    aria-label="Contactar"
                 >
                     <ExternalLink class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                    Ver anuncio
+                    Contactar
                 </Button>
-                <Button variant="secondary" class="h-8 w-full gap-1.5 rounded-full px-3 text-[11px] font-bold sm:h-9 sm:text-xs" title="Solicitar financiamiento" aria-label="Solicitar financiamiento" @click="financeOpen = true">
-                    <Landmark class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                    Solicitar financiamiento
+                <Button variant="secondary" size="icon" class="h-8 w-8 shrink-0 rounded-full sm:h-10 sm:w-10" title="Solicitar financiamiento" aria-label="Solicitar financiamiento" @click="financeOpen = true">
+                    <Landmark class="h-4 w-4 sm:h-5 sm:w-5" />
                 </Button>
             </div>
         </div>

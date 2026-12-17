@@ -51,7 +51,7 @@ const destroy = (id: string) => {
                 <h1 class="text-2xl font-black text-secondary sm:text-3xl">Publicaciones</h1>
                 <p class="mt-1 text-sm text-muted-foreground">{{ cars.meta.total }} publicaciones en total.</p>
             </div>
-            <Button as="a" href="/vende">Publicar auto</Button>
+            <Button v-if="cars.meta.total > 0" as="a" href="/vende">Publicar auto</Button>
         </div>
 
         <div v-if="cars.data.length" class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">

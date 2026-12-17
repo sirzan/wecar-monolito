@@ -117,7 +117,8 @@ const whatsappUrl = computed(() => {
     if (!digits) return null;
 
     const phone = digits.length === 10 ? `52${digits}` : digits;
-    const text = `Hola, me interesa el ${props.car.brand ?? ''} ${props.car.model ?? ''} ${props.car.year}`;
+    const carName = props.car.title || [props.car.brand, props.car.model, props.car.year].filter(Boolean).join(' ');
+    const text = `Hola, vi tu ${carName} en wecar.mx y quiero más información`;
 
     return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 });

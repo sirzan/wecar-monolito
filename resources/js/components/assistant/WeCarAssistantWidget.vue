@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import {
     ArrowRight,
@@ -10,13 +10,13 @@ import {
     Landmark,
     LoaderCircle,
     MapPin,
-    MessageCircle,
     RotateCcw,
     Send,
     Sparkles,
     X,
 } from '@lucide/vue';
 import { useAssistantChat, type AssistantMessage } from '@/composables/useAssistantChat';
+import { useCompareStore } from '@/stores/compare';
 
 interface TextSegment {
     text: string;
@@ -37,6 +37,9 @@ const {
     sendQuickReply,
     askToFinanceCar,
 } = useAssistantChat();
+
+const compare = useCompareStore();
+const hasCompareSelection = computed(() => compare.count > 0);
 
 const draft = ref('');
 const messagesContainer = ref<HTMLElement | null>(null);
@@ -183,7 +186,8 @@ onBeforeUnmount(() => {
                 v-if="!isOpen"
                 type="button"
                 aria-label="Abrir asesor IA de WeCar"
-                class="pointer-events-auto fixed right-4 bottom-20 flex items-center gap-2.5 rounded-full border border-white/20 px-4 py-3 text-sm font-semibold text-white shadow-elegant transition-all duration-200 hover:-translate-y-0.5 hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:scale-95 lg:right-6 lg:bottom-6"
+                class="pointer-events-auto fixed right-4 flex items-center gap-2.5 rounded-full border border-white/20 px-4 py-3 text-sm font-semibold text-white shadow-elegant transition-all duration-200 hover:-translate-y-0.5 hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:scale-95 lg:right-6 lg:bottom-6"
+                :class="hasCompareSelection ? 'bottom-40' : 'bottom-20'"
                 style="background: var(--gradient-primary); box-shadow: 0 10px 28px color-mix(in srgb, var(--primary) 36%, transparent);"
                 @click="open"
             >
@@ -192,7 +196,6 @@ onBeforeUnmount(() => {
                     <span class="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-primary bg-emerald-400" />
                 </span>
                 <span class="hidden sm:inline">Asesor IA</span>
-                <MessageCircle class="h-4 w-4 sm:hidden" />
             </button>
         </Transition>
 
@@ -210,7 +213,8 @@ onBeforeUnmount(() => {
                 role="dialog"
                 aria-modal="false"
                 aria-label="Asesor IA de WeCar"
-                class="pointer-events-auto fixed inset-x-3 bottom-20 flex h-[min(74vh,580px)] flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-elegant sm:left-auto sm:right-4 sm:w-[416px] lg:right-6 lg:bottom-6 lg:h-[min(640px,calc(100vh-3rem))]"
+                class="pointer-events-auto fixed inset-x-3 flex h-[min(74vh,580px)] flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-elegant sm:left-auto sm:right-4 sm:w-[416px] lg:right-6 lg:bottom-6 lg:h-[min(640px,calc(100vh-3rem))]"
+                :class="hasCompareSelection ? 'bottom-40' : 'bottom-20'"
             >
                 <!-- Header -->
                 <header
