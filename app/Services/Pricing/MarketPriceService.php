@@ -1206,15 +1206,16 @@ class MarketPriceService
 
     private function matchesModel(string $extractedModel, string $brand, string $targetModel): bool
     {
-        $haystack = Str::lower(Str::ascii(trim($extractedModel)));
-        $target = Str::lower(Str::ascii(trim($targetModel)));
-        $brandLower = Str::lower(Str::ascii(trim($brand)));
+        $haystack = $this->normalizeVehicleName($extractedModel);
+        $target = $this->normalizeVehicleName($targetModel);
+        $brandLower = $this->normalizeVehicleName($brand);
 
         if ($target === '') {
             return true;
         }
 
-        $haystackCompact = preg_replace('/[^a-z0-9]/', '', str_replace($brandLower, '', $haystack)) ?? '';
+        $haystackWithoutBrand = str_replace($brandLower, '', $haystack);
+        $haystackCompact = preg_replace('/[^a-z0-9]/', '', $haystackWithoutBrand) ?? '';
         $targetCompact = preg_replace('/[^a-z0-9]/', '', $target) ?? '';
 
         if ($targetCompact === '' || $haystackCompact === '') {
@@ -1222,6 +1223,16 @@ class MarketPriceService
         }
 
         return str_contains($haystackCompact, $targetCompact) || str_contains($targetCompact, $haystackCompact);
+    }
+
+    private function normalizeVehicleName(string $value): string
+    {
+        $normalized = Str::lower(Str::ascii(trim($value)));
+        $normalized = (string) preg_replace('/\bclase\s*([a-z])\b/u', 'class $1', $normalized);
+        $normalized = (string) preg_replace('/\b([a-z])\s*[- ]\s*class\b/u', 'class $1', $normalized);
+        $normalized = str_replace(['-', '_'], ' ', $normalized);
+
+        return trim((string) preg_replace('/\s+/', ' ', $normalized));
     }
 
     private function matchesVersion(string $candidate, string $targetVersion): bool

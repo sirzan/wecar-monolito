@@ -54,10 +54,16 @@ class CarPriceSuggestionController extends Controller
         $versionName = null;
 
         if (! empty($validated['version_id'])) {
-            $versionName = CarVersion::query()
+            $version = CarVersion::query()
                 ->whereKey($validated['version_id'])
                 ->where('model_id', $model->getKey())
-                ->value('name');
+                ->first(['name', 'year']);
+
+            $storedYear = trim((string) ($version?->year ?? ''));
+
+            if ($version !== null && ($storedYear === '' || str_contains($storedYear, (string) $validated['year']))) {
+                $versionName = $version->name;
+            }
         }
 
         return response()->json(
