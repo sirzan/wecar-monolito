@@ -4,6 +4,7 @@ use App\Models\Car;
 use App\Models\CarBrand;
 use App\Models\CarModel;
 use App\Models\CarStatus;
+use App\Models\CarVersion;
 use App\Services\Pricing\CarPriceSuggestionService;
 use App\Services\Pricing\MarketPriceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -199,6 +200,73 @@ it('prioritizes libro azul mxn buy and sell valuations matched by version', func
         ->and($result['sell_price'])->toBe(325000)
         ->and($result['suggested'])->toBe(315000)
         ->and($result['sources'])->toContain('libroazul.com');
+});
+
+it('matches localized Mercedes class model names from libro azul', function () {
+    Cache::flush();
+    config()->set('services.firecrawl.key', 'test-key');
+
+    $brand = CarBrand::query()->firstOrCreate(
+        ['slug' => 'mercedes-benz'],
+        ['name' => 'Mercedes-Benz'],
+    );
+    $model = CarModel::query()->firstOrCreate(
+        ['brand_id' => $brand->getKey(), 'slug' => 'c-class'],
+        ['name' => 'C-Class'],
+    );
+
+    Http::fake([
+        'api.firecrawl.dev/*' => Http::response([
+            'data' => [
+                'web' => [[
+                    'url' => 'https://www.libroazul.com/mercedes-benz/clase-c/2022',
+                    'json' => [
+                        'valuaciones' => [[
+                            'marca' => 'Mercedes-Benz',
+                            'modelo' => 'Clase C',
+                            'anio' => 2022,
+                            'moneda' => 'MXN',
+                            'tipo_registro' => 'libro_azul',
+                            'precio_compra' => 470000,
+                            'precio_venta' => 520000,
+                            'precio_sugerido' => 500000,
+                        ]],
+                    ],
+                ]],
+            ],
+        ]),
+    ]);
+
+    $result = app(MarketPriceService::class)->suggest($model, 2022, 'C 200');
+
+    expect($result['source_type'])->toBe('libro_azul')
+        ->and($result['samples'])->toBe(1)
+        ->and($result['suggested'])->toBe(500000);
+});
+
+it('ignores a catalog version linked to another year in market searches', function () {
+    Cache::flush();
+    config()->set('services.firecrawl.key', 'test-key');
+    $model = priceModel();
+    $version = CarVersion::query()->create([
+        'model_id' => $model->getKey(),
+        'name' => 'LE',
+        'year' => '2021',
+    ]);
+
+    Http::fake([
+        'api.firecrawl.dev/*' => Http::response([
+            'data' => ['web' => []],
+        ]),
+    ]);
+
+    $this->getJson('/api/car-price-suggestions/market?'.http_build_query([
+        'model_id' => $model->getKey(),
+        'version_id' => $version->getKey(),
+        'year' => 2022,
+    ]))->assertOk();
+
+    Http::assertSent(fn (Request $request): bool => ! str_contains((string) ($request['query'] ?? ''), 'LE'));
 });
 
 it('rejects non-mxn currencies, new cars, financing, wrong model or year, and foreign sources without a libro azul valuation', function () {
