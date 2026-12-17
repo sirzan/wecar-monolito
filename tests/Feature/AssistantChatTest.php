@@ -7,6 +7,7 @@ use App\Models\CarStatus;
 use App\Models\ExternalListing;
 use App\Models\Financiera;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
@@ -152,6 +153,7 @@ it('searches both local and external inventory through openai tool calling', fun
                 ]],
             ]),
     ]);
+    Http::preventStrayRequests();
 
     $response = $this->postJson(route('assistant.chat'), [
         'messages' => [
@@ -170,6 +172,8 @@ it('searches both local and external inventory through openai tool calling', fun
     $kinds = collect($response->json('cars'))->pluck('kind')->all();
     expect($kinds)->toContain('local')->toContain('external');
     expect($response->json('catalogUrl'))->toContain('/comprar?');
+    Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'firecrawl.dev')
+        || str_contains($request->url(), 'api.apify.com'));
 });
 
 it('simulates financing and returns eligible financieras with policies via tool calling', function () {
